@@ -83,6 +83,39 @@ check('PATCH039 read-only ABI inventory is ranked and bounded', '候选类 %lu�
 check('PATCH039 exposes full ABI components', '返回类型=%@' in runtime_source and '显式参数数=%u' in runtime_source and '参数类型=[%@]' in runtime_source)
 check('PATCH039 documents forwarding via File Transfer Assistant', '文件传输助手' in trace_source)
 
+tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
+tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
+composer_source = (ROOT / 'WXTaskComposerViewController.mm').read_text(encoding='utf-8')
+list_source = (ROOT / 'WXTaskListViewController.mm').read_text(encoding='utf-8')
+check('PATCH040 defines secure ordered text/image/file message items',
+      all(x in tasks_header for x in ('WXTaskMessageItemTypeText', 'WXTaskMessageItemTypeImage', 'WXTaskMessageItemTypeFile', 'messageItems')) and
+      all(x in tasks_source for x in ('@implementation WXTaskMessageItem', 'forKey:@"messageItems"', 'WXTaskMessageItem.class')))
+check('PATCH040 preserves old archives with missing messageItems defaulting to empty',
+      '_messageItems = [decodedMessageItems isKindOfClass:NSArray.class] ? decodedMessageItems : @[];' in tasks_source)
+check('PATCH040 validates bounded ordered content and safe attachment names',
+      all(x in tasks_source for x in ('count > 100', '20000', 'lastPathComponent', 'TaskAttachments')))
+check('PATCH040 copies picker attachments into plugin-owned storage',
+      all(x in tasks_header for x in ('importAttachmentAtURL:', 'URLForAttachmentNamed:')) and
+      all(x in tasks_source for x in ('copyItemAtURL:', 'startAccessingSecurityScopedResource', '100ULL * 1024ULL * 1024ULL')))
+check('PATCH040 composer supports multiline text, multiple images/files and reorder/delete',
+      all(x in composer_source for x in ('UITextView', 'PHPickerViewController', 'selectionLimit=0', 'allowsMultipleSelection=YES',
+                                         'moveMessageUp:', 'moveMessageDown:', 'deleteMessageItem:', 'editMessageItem:')))
+check('PATCH040 composer saves content but explicitly does not send',
+      'task.messageItems=self.messageItems.copy;' in composer_source and
+      '不会自动发送消息' in composer_source)
+check('PATCH040 task list summarizes mixed content counts',
+      '内容 %lu 项（文字%lu/图片%lu/文件%lu）' in list_source)
+check('PATCH040 uses iOS-compatible picker identifiers and explicit block capture types',
+      'PhotosUI' in makefile and 'public.image' in composer_source and 'public.item' in composer_source and
+      '__weak WXTaskComposerViewController *weakComposer' in composer_source and
+      'WXTaskComposerViewController *strongComposer=weakComposer' in composer_source and
+      'UTType.' not in composer_source and 'UniformTypeIdentifiers' not in makefile)
+check('PATCH040 decodes message item type with explicit enum cast',
+      '(WXTaskMessageItemType)[coder decodeIntegerForKey:@"type"]' in tasks_source)
+check('PATCH040 source contains no accidental literal newline escapes in declarations',
+      '\\n/// Ordered text/image/file content' not in tasks_header and
+      'nil];\\n        NSArray *decodedMessageItems' not in tasks_source)
+
 print('WXPlugin static source verification')
 print('-----------------------------------')
 for name, passed, detail in checks:

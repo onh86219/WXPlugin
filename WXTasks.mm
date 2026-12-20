@@ -42,6 +42,44 @@
 }
 @end
 
+@implementation WXTaskMessageItem
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _identifier = NSUUID.UUID.UUIDString;
+        _type = WXTaskMessageItemTypeText;
+        _text = @"";
+    }
+    return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+    WXTaskMessageItem *copy = [[[self class] allocWithZone:zone] init];
+    copy.identifier = [self.identifier copy];
+    copy.type = self.type;
+    copy.text = [self.text copy] ?: @"";
+    copy.attachmentName = [self.attachmentName copy];
+    copy.displayName = [self.displayName copy];
+    return copy;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeInteger:self.type forKey:@"type"];
+    [coder encodeObject:self.text forKey:@"text"];
+    [coder encodeObject:self.attachmentName forKey:@"attachmentName"];
+    [coder encodeObject:self.displayName forKey:@"displayName"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"] ?: NSUUID.UUID.UUIDString;
+        _type = [coder containsValueForKey:@"type"] ? (WXTaskMessageItemType)[coder decodeIntegerForKey:@"type"] : WXTaskMessageItemTypeText;
+        _text = [coder decodeObjectOfClass:NSString.class forKey:@"text"] ?: @"";
+        _attachmentName = [coder decodeObjectOfClass:NSString.class forKey:@"attachmentName"];
+        _displayName = [coder decodeObjectOfClass:NSString.class forKey:@"displayName"];
+    }
+    return self;
+}
+@end
+
 @implementation WXTaskPlan
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init {
@@ -55,6 +93,7 @@
         _enabled = YES;
         _state = WXTaskStateDraft;
         _occurrences = @[];
+        _messageItems = @[];
     }
     return self;
 }
@@ -95,6 +134,9 @@
     WXTaskPlan *copy = [[[self class] allocWithZone:zone] init];
     copy.identifier = [self.identifier copy];
     copy.userNames = [self.userNames copy] ?: @[];
+    NSMutableArray<WXTaskMessageItem *> *messageCopies = [NSMutableArray arrayWithCapacity:self.messageItems.count];
+    for (WXTaskMessageItem *item in self.messageItems) [messageCopies addObject:[item copy]];
+    copy.messageItems = [messageCopies copy];
     copy.plannedFireDate = [self.plannedFireDate copy];
     copy.baseFireDate = [self.baseFireDate copy];
     copy.appliedOffsetSeconds = self.appliedOffsetSeconds;
@@ -118,6 +160,7 @@
 - (void)encodeWithCoder:(NSCoder *)coder {
     [coder encodeObject:self.identifier forKey:@"id"];
     [coder encodeObject:self.userNames forKey:@"users"];
+    [coder encodeObject:self.messageItems ?: @[] forKey:@"messageItems"];
     [coder encodeObject:self.plannedFireDate forKey:@"fireDate"];
     [coder encodeObject:self.baseFireDate forKey:@"baseFireDate"];
     [coder encodeInteger:self.appliedOffsetSeconds forKey:@"offsetSeconds"];
@@ -139,6 +182,9 @@
     if ((self = [self init])) {
         _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"];
         _userNames = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, NSString.class, nil] forKey:@"users"];
+        NSSet *messageClasses = [NSSet setWithObjects:NSArray.class, WXTaskMessageItem.class, NSString.class, NSNumber.class, nil];
+        NSArray *decodedMessageItems = [coder decodeObjectOfClasses:messageClasses forKey:@"messageItems"];
+        _messageItems = [decodedMessageItems isKindOfClass:NSArray.class] ? decodedMessageItems : @[];
         _plannedFireDate = [coder decodeObjectOfClass:NSDate.class forKey:@"fireDate"];
         _baseFireDate = [coder decodeObjectOfClass:NSDate.class forKey:@"baseFireDate"];
         _appliedOffsetSeconds = [coder decodeIntegerForKey:@"offsetSeconds"];
@@ -184,6 +230,33 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         if (![value isKindOfClass:NSString.class] || [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0 || [names containsObject:value])
             return WXTaskFail(error, 13, @"Task recipients contain an empty, invalid or duplicate username; original data was preserved.");
         [names addObject:value];
+    }
+    if (![task.messageItems isKindOfClass:NSArray.class] || task.messageItems.count > 100)
+        return WXTaskFail(error, 61, @"Task message content is invalid or exceeds 100 ordered items; original data was preserved.");
+    NSMutableSet<NSString *> *messageIDs = [NSMutableSet set];
+    for (id value in task.messageItems) {
+        if (![value isKindOfClass:WXTaskMessageItem.class])
+            return WXTaskFail(error, 62, @"Task message content contains an unsupported item; original data was preserved.");
+        WXTaskMessageItem *item = (WXTaskMessageItem *)value;
+        if (![item.identifier isKindOfClass:NSString.class] || item.identifier.length == 0 ||
+            [messageIDs containsObject:item.identifier] ||
+            item.type < WXTaskMessageItemTypeText || item.type > WXTaskMessageItemTypeFile)
+            return WXTaskFail(error, 63, @"Task message item identity or type is invalid; original data was preserved.");
+        [messageIDs addObject:item.identifier];
+        if (item.type == WXTaskMessageItemTypeText) {
+            if (![item.text isKindOfClass:NSString.class] ||
+                item.text.length == 0 || item.text.length > 20000 ||
+                item.attachmentName.length > 0)
+                return WXTaskFail(error, 64, @"Text item must contain 1–20000 characters and no attachment; original data was preserved.");
+        } else {
+            NSString *name = item.attachmentName;
+            NSString *display = item.displayName;
+            if (![name isKindOfClass:NSString.class] || name.length == 0 ||
+                ![[name lastPathComponent] isEqualToString:name] ||
+                [name containsString:@"/"] || [name containsString:@"\\"] ||
+                ![display isKindOfClass:NSString.class] || display.length == 0 || display.length > 255)
+                return WXTaskFail(error, 65, @"Attachment item has an unsafe stored name or invalid display name; original data was preserved.");
+        }
     }
     if (task.repeatMode < WXScheduleRepeatOnce || task.repeatMode > WXScheduleRepeatMonthly ||
         task.offsetDirection < WXScheduleOffsetNone || task.offsetDirection > WXScheduleOffsetLater ||
@@ -322,6 +395,59 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
     if ((self = [super init])) _storagePath = [storagePath copy];
     return self;
 }
+- (NSString *)attachmentDirectoryPath {
+    return [[self.storagePath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"TaskAttachments"];
+}
+- (NSString *)importAttachmentAtURL:(NSURL *)url displayName:(NSString *)displayName error:(NSError **)error {
+    if (![url isKindOfClass:NSURL.class] || !url.isFileURL ||
+        ![displayName isKindOfClass:NSString.class] || displayName.length == 0 || displayName.length > 255) {
+        WXTaskFail(error, 66, @"A valid local attachment and display name are required.");
+        return nil;
+    }
+    BOOL accessed = [url startAccessingSecurityScopedResource];
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSDictionary *attributes = [manager attributesOfItemAtPath:url.path error:error];
+    if (!attributes || ![attributes[NSFileType] isEqualToString:NSFileTypeRegular]) {
+        if (!error || !*error) WXTaskFail(error, 67, @"The selected attachment is not a readable regular file.");
+        if (accessed) [url stopAccessingSecurityScopedResource];
+        return nil;
+    }
+    unsigned long long size = [attributes[NSFileSize] unsignedLongLongValue];
+    if (size == 0 || size > 100ULL * 1024ULL * 1024ULL) {
+        WXTaskFail(error, 68, @"Attachments must be non-empty and no larger than 100 MB.");
+        if (accessed) [url stopAccessingSecurityScopedResource];
+        return nil;
+    }
+    NSString *extension = url.pathExtension.lowercaseString;
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789"];
+    if (extension.length > 12 || (extension.length && [extension rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound))
+        extension = @"dat";
+    NSString *storedName = [NSString stringWithFormat:@"%@%@", NSUUID.UUID.UUIDString, extension.length ? [@"." stringByAppendingString:extension] : @".dat"];
+    NSString *directory = [self attachmentDirectoryPath];
+    NSError *directoryError = nil;
+    if (![manager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
+        if (error) *error = directoryError;
+        if (accessed) [url stopAccessingSecurityScopedResource];
+        return nil;
+    }
+    NSString *destination = [directory stringByAppendingPathComponent:storedName];
+    NSError *copyError = nil;
+    BOOL copied = [manager copyItemAtURL:url toURL:[NSURL fileURLWithPath:destination] error:&copyError];
+    if (accessed) [url stopAccessingSecurityScopedResource];
+    if (!copied) {
+        if (error) *error = copyError;
+        return nil;
+    }
+    return storedName;
+}
+- (NSURL *)URLForAttachmentNamed:(NSString *)filename {
+    if (![filename isKindOfClass:NSString.class] || filename.length == 0 ||
+        ![[filename lastPathComponent] isEqualToString:filename] ||
+        [filename containsString:@"/"] || [filename containsString:@"\\"]) return nil;
+    NSString *path = [[self attachmentDirectoryPath] stringByAppendingPathComponent:filename];
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) return nil;
+    return [NSURL fileURLWithPath:path];
+}
 - (NSArray<WXTaskPlan *> *)readUnlocked:(NSError **)error {
     NSError *readError = nil;
     NSData *data = [NSData dataWithContentsOfFile:self.storagePath options:0 error:&readError];
@@ -329,7 +455,7 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         if (error) *error = readError ?: [NSError errorWithDomain:@"WXTaskStore" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Task archive could not be read; original data was preserved."}];
         return nil;
     }
-    NSSet *classes = [NSSet setWithObjects:NSArray.class, WXTaskPlan.class, WXTaskOccurrence.class, NSString.class, NSDate.class, NSNumber.class, nil];
+    NSSet *classes = [NSSet setWithObjects:NSArray.class, WXTaskPlan.class, WXTaskOccurrence.class, WXTaskMessageItem.class, NSString.class, NSDate.class, NSNumber.class, nil];
     NSError *decodeError = nil;
     id decoded = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&decodeError];
     if (![decoded isKindOfClass:NSArray.class]) {

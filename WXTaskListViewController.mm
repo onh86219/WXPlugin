@@ -61,7 +61,16 @@
     WXTaskPlan *task = self.tasks[indexPath.row];
     NSString *fireDateText = task.plannedFireDate ? [self.dateFormatter stringFromDate:task.plannedFireDate] : @"尚未排期";
     cell.textLabel.text = [NSString stringWithFormat:@"%@ · %@", [self stateText:task.state], fireDateText];
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu 位联系人 · 本地记录 %lu 次 · %@", (unsigned long)task.userNames.count, (unsigned long)task.occurrences.count, task.lastError ?: @"仅本地排期，不代表消息已发送"];
+    NSUInteger textCount=0, imageCount=0, fileCount=0;
+    for (WXTaskMessageItem *item in task.messageItems) {
+        if (item.type==WXTaskMessageItemTypeText) textCount++;
+        else if (item.type==WXTaskMessageItemTypeImage) imageCount++;
+        else if (item.type==WXTaskMessageItemTypeFile) fileCount++;
+    }
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu 位联系人 · 内容 %lu 项（文字%lu/图片%lu/文件%lu） · 本地记录 %lu 次 · %@",
+        (unsigned long)task.userNames.count, (unsigned long)task.messageItems.count,
+        (unsigned long)textCount, (unsigned long)imageCount, (unsigned long)fileCount,
+        (unsigned long)task.occurrences.count, task.lastError ?: @"仅本地排期，不代表消息已发送"];
     cell.detailTextLabel.numberOfLines = 2;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;

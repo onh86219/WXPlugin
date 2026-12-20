@@ -14,6 +14,22 @@ typedef NS_ENUM(NSInteger, WXTaskState) {
     WXTaskStateCancelled = 7,
 };
 
+typedef NS_ENUM(NSInteger, WXTaskMessageItemType) {
+    WXTaskMessageItemTypeText = 0,
+    WXTaskMessageItemTypeImage = 1,
+    WXTaskMessageItemTypeFile = 2,
+};
+
+/// One ordered content item in a mixed-message task. Attachments are copied
+/// into the plugin-owned TaskAttachments directory; archives store only names.
+@interface WXTaskMessageItem : NSObject <NSSecureCoding, NSCopying>
+@property(nonatomic, copy) NSString *identifier;
+@property(nonatomic) WXTaskMessageItemType type;
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic, copy, nullable) NSString *attachmentName;
+@property(nonatomic, copy, nullable) NSString *displayName;
+@end
+
 /// Immutable identity and lifecycle timestamps for one due schedule occurrence.
 /// This is local audit metadata only; it does not imply a message was sent.
 @interface WXTaskOccurrence : NSObject <NSSecureCoding, NSCopying>
@@ -43,6 +59,8 @@ typedef NS_ENUM(NSInteger, WXTaskState) {
 @property(nonatomic, copy, nullable) NSDate *lastRunDate;
 @property(nonatomic, copy, nullable) NSString *lastError;
 @property(nonatomic, copy) NSArray<WXTaskOccurrence *> *occurrences;
+/// Ordered text/image/file content. Missing in older archives means an empty list.
+@property(nonatomic, copy) NSArray<WXTaskMessageItem *> *messageItems;
 @property(nonatomic) NSUInteger revision;
 /// Materializes and stores a single next execution time. Do not call on restore.
 - (BOOL)materializeNextRunAfter:(NSDate *)date calendar:(NSCalendar *)calendar
@@ -55,6 +73,10 @@ typedef NS_ENUM(NSInteger, WXTaskState) {
 + (instancetype)sharedStore;
 @property(nonatomic, copy, readonly) NSString *storagePath;
 - (instancetype)initWithStoragePath:(NSString *)storagePath;
+/// Copies an imported picker URL into plugin-owned storage and returns its safe relative filename.
+- (nullable NSString *)importAttachmentAtURL:(NSURL *)url displayName:(NSString *)displayName error:(NSError **)error;
+/// Resolves a previously imported attachment name inside the plugin-owned directory.
+- (nullable NSURL *)URLForAttachmentNamed:(NSString *)filename;
 - (NSArray<WXTaskPlan *> *)loadTasks:(NSError **)error;
 - (BOOL)saveTask:(WXTaskPlan *)task error:(NSError **)error;
 - (BOOL)deleteTaskWithIdentifier:(NSString *)identifier error:(NSError **)error;
