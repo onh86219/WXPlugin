@@ -1,4 +1,5 @@
 #import "WXTaskListViewController.h"
+#import "WXTaskComposerViewController.h"
 
 @interface WXTaskListViewController ()
 @property(nonatomic, strong) WXTaskStore *store;
@@ -126,7 +127,7 @@
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
     (void)tableView;
     WXTaskPlan *task=self.tasks[indexPath.row];
-    __weak typeof(self) weakSelf=self;
+    __weak WXTaskListViewController *weakSelf=self;
     UIContextualAction *deleteAction=[UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"删除" handler:^(__kindof UIContextualAction *action, UIView *sourceView, void (^completionHandler)(BOOL)) {
         (void)action; (void)sourceView;
         NSError *error=nil;

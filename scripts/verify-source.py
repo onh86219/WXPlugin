@@ -96,6 +96,10 @@ check('PATCH041 supports editing scheduled/paused tasks while preserving task id
       'WXTaskPlan *task=self.editingTask ? [self.editingTask copy] : [WXTaskPlan new]' in composer_source and
       'task.state=WXTaskStateScheduled; task.enabled=YES' in composer_source and
       'initWithTaskStore:self.store editingTask:task' in list_source)
+check('PATCH041 imports composer declaration and uses explicit weak list-controller capture',
+      '#import "WXTaskComposerViewController.h"' in list_source and
+      '__weak WXTaskListViewController *weakSelf=self;' in list_source)
+
 check('PATCH041 supports immediate swipe-to-delete and explicit delete action',
       'trailingSwipeActionsConfigurationForRowAtIndexPath' in list_source and
       'deleteTaskWithIdentifier:task.identifier' in list_source and 'title:@"删除"' in list_source)
