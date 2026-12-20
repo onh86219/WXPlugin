@@ -68,6 +68,20 @@ static NSString *WXDiagImageForAddress(const void *address) {
     return @"(dladdr 未解析)";
 }
 
+static Class WXDiagDeclaringClass(Class cls, SEL selector) {
+    for (Class current = cls; current; current = class_getSuperclass(current)) {
+        unsigned int count = 0;
+        Method *methods = class_copyMethodList(current, &count);
+        BOOL found = NO;
+        for (unsigned int i = 0; i < count; i++) {
+            if (method_getName(methods[i]) == selector) { found = YES; break; }
+        }
+        free(methods);
+        if (found) return current;
+    }
+    return Nil;
+}
+
 static void WXDiagAppendMethodOrigins(NSMutableString *report, Class cls) {
     NSArray<NSString *> *targets = @[
         @"showWeChatTweak",
@@ -92,13 +106,13 @@ static void WXDiagAppendMethodOrigins(NSMutableString *report, Class cls) {
             continue;
         }
         IMP imp = method_getImplementation(method);
-        char *encoding = method_copyTypeEncoding(method);
+        const char *encoding = method_getTypeEncoding(method);
+        Class declaringClass = WXDiagDeclaringClass(cls, selector);
         [report appendFormat:@"%@\n  声明类：%@\n  类型编码：%s\n  实现镜像：%@\n",
             targetName,
-            NSStringFromClass(method_getImplementation(method) ? class_getSuperclass(cls) : cls) ?: @"(未知)",
+            declaringClass ? NSStringFromClass(declaringClass) : @"(未知)",
             encoding ?: "?",
             WXDiagImageForAddress((const void *)imp)];
-        free(encoding);
     }
 
     [report appendString:@"\n========== NewSettingViewController 直接声明方法（含实现镜像） ==========\n"];
@@ -109,9 +123,8 @@ static void WXDiagAppendMethodOrigins(NSMutableString *report, Class cls) {
         const char *name = selector ? sel_getName(selector) : NULL;
         if (!name) continue;
         IMP imp = method_getImplementation(methods[i]);
-        char *encoding = method_copyTypeEncoding(methods[i]);
+        const char *encoding = method_getTypeEncoding(methods[i]);
         [report appendFormat:@"%@ | %s | %@\n", [NSString stringWithUTF8String:name], encoding ?: "?", WXDiagImageForAddress((const void *)imp)];
-        free(encoding);
     }
     free(methods);
 }
