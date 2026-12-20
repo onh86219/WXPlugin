@@ -100,6 +100,9 @@ check('PATCH043 observes only natural CContact avatar getter calls with exact ob
       'method_getNumberOfArguments(target) != 2' in runtime_source and
       'WXAvatarTraceGetContactHeadImage' in runtime_source and
       'method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage)' in runtime_source and
+      'class_getInstanceMethod(contactClass, selector)' in runtime_source and
+      'class_addMethod(contactClass, selector, (IMP)WXAvatarTraceGetContactHeadImage, typeEncoding)' in runtime_source and
+      'WXAvatarTraceInstallMode' in runtime_source and
       'WXAvatarTraceMaxRecords = 200' in runtime_source)
 check('PATCH043 avatar observer forwards original result and records metadata only',
       '((id (*)(id, SEL))original)(receiver, selector)' in runtime_source and

@@ -298,6 +298,7 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
 
 static IMP WXAvatarTraceOriginalGetContactHeadImage = NULL;
 static BOOL WXAvatarTraceHookInstalled = NO;
+static NSString *WXAvatarTraceInstallMode = @"未安装";
 static BOOL WXAvatarTraceActive = NO;
 static NSUInteger WXAvatarTraceSuppressed = 0;
 static NSMutableArray<NSString *> *WXAvatarTraceRecords;
@@ -350,12 +351,13 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
         if (method_getName(methods[i]) == selector) { target = methods[i]; break; }
     }
     free(methods);
+    BOOL declaredDirectly = (target != NULL);
+    if (!target) target = class_getInstanceMethod(contactClass, selector);
     if (!target) {
-        if (reason) *reason = @"CContact 未直接声明 getContactHeadImage；为避免误改父类方法，未安装观察器。";
+        if (reason) *reason = @"CContact 及其父类均未找到 getContactHeadImage；未安装观察器。";
         return NO;
     }
     if (WXAvatarTraceHookInstalled) return YES;
-
     if (method_getNumberOfArguments(target) != 2) {
         if (reason) *reason = @"getContactHeadImage 参数数量不符合无参数实例方法；未安装观察器。";
         return NO;
@@ -367,21 +369,29 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
         strcmp(WXAvatarSkipTypeQualifiers(returnType), "@") == 0 &&
         strcmp(WXAvatarSkipTypeQualifiers(selfType), "@") == 0 &&
         strcmp(WXAvatarSkipTypeQualifiers(selectorType), ":") == 0;
-    free(returnType);
-    free(selfType);
-    free(selectorType);
+    free(returnType); free(selfType); free(selectorType);
     if (!signatureOK) {
         if (reason) *reason = @"getContactHeadImage 的 ABI 与 @16@0:8 不一致；未安装观察器。";
         return NO;
     }
-
     IMP original = method_getImplementation(target);
     if (!original || original == (IMP)WXAvatarTraceGetContactHeadImage) {
         if (reason) *reason = @"无法取得有效原始 IMP，或观察器已被其他方式替换；未重复安装。";
         return NO;
     }
     WXAvatarTraceOriginalGetContactHeadImage = original;
-    method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage);
+    if (declaredDirectly) {
+        method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage);
+        WXAvatarTraceInstallMode = @"CContact 直接实现";
+    } else {
+        const char *typeEncoding = method_getTypeEncoding(target);
+        if (!typeEncoding || !class_addMethod(contactClass, selector, (IMP)WXAvatarTraceGetContactHeadImage, typeEncoding)) {
+            WXAvatarTraceOriginalGetContactHeadImage = NULL;
+            if (reason) *reason = @"目标方法来自父类，但无法为 CContact 安全添加独立覆盖；未修改父类方法。";
+            return NO;
+        }
+        WXAvatarTraceInstallMode = @"继承方法（仅为 CContact 添加独立覆盖，父类未修改）";
+    }
     WXAvatarTraceHookInstalled = YES;
     return YES;
 }
@@ -630,8 +640,8 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
     [WXTraceLock unlock];
 
     NSMutableString *report = [NSMutableString stringWithFormat:
-        @"WXPlugin PATCH043 头像自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装：%@\n目标：CContact.getContactHeadImage\nABI：@16@0:8\n记录数：%lu\n记录上限：%lu\n\n",
-        installed ? @"是" : @"否", (unsigned long)records.count, (unsigned long)WXAvatarTraceMaxRecords];
+        @"WXPlugin PATCH044 头像自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装：%@\n安装方式：%@\n目标：CContact.getContactHeadImage\nABI：@16@0:8\n记录数：%lu\n记录上限：%lu\n\n",
+        installed ? @"是" : @"否", WXAvatarTraceInstallMode, (unsigned long)records.count, (unsigned long)WXAvatarTraceMaxRecords];
     if (!installed) [report appendString:@"未安装观察器；请检查目标类和方法是否存在。\n"];
     for (NSString *line in records) [report appendFormat:@"%@\n", line];
     if (suppressed) [report appendFormat:@"达到记录上限后省略：%lu 次\n", (unsigned long)suppressed];
