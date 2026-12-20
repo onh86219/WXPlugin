@@ -250,6 +250,7 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.queue, ^{
         WXLocalPreviewRecord *record = [WXLocalPreviewRecord new];
         record.userName = user;
@@ -258,8 +259,9 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
         NSMutableArray *next = [NSMutableArray arrayWithCapacity:self.storedRecords.count + 1];
         [next addObject:record];
         [next addObjectsFromArray:self.storedRecords];
-        success = [self persistRecords:next error:error];
+        success = [self persistRecords:next error:&blockError];
     });
+    if (!success && error) *error = blockError;
     return success;
 
     }
@@ -282,6 +284,7 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
     @synchronized ([WXLocalPreviewStore class]) {
         [self reload];
         __block BOOL success = NO;
+        __block NSError *blockError = nil;
         dispatch_sync(self.queue, ^{
             NSMutableArray *next = [self.storedRecords mutableCopy];
             NSUInteger index = [next indexOfObjectPassingTest:^BOOL(WXLocalPreviewRecord *item, NSUInteger idx, BOOL *stop) {
@@ -289,12 +292,13 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
                 return [item.recordID isEqualToString:recordID];
             }];
             if (index == NSNotFound) {
-                if (error) *error = WXLocalPreviewMakeError(2, @"该记录已不存在，请刷新后重试。");
+                blockError = WXLocalPreviewMakeError(2, @"该记录已不存在，请刷新后重试。");
                 return;
             }
             [next removeObjectAtIndex:index];
-            success = [self persistRecords:next error:error];
+            success = [self persistRecords:next error:&blockError];
         });
+        if (!success && error) *error = blockError;
         return success;
     }
 }
@@ -358,7 +362,7 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.dateStyle = NSDateFormatterShortStyle;
         formatter.timeStyle = NSDateFormatterShortStyle;
-        cell.textLabel.text = [NSString stringWithFormat:@"%@  ·  %@", record.userName, formatter.stringFromDate(record.createdAt)];
+        cell.textLabel.text = [NSString stringWithFormat:@"%@  ·  %@", record.userName, [formatter stringFromDate:record.createdAt]];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"【本地模拟/测试】\n%@\n%@", record.text, record.originLabel];
         cell.imageView.image = [UIImage systemImageNamed:@"text.bubble"];
     }
@@ -373,7 +377,7 @@ static NSError *WXLocalPreviewMakeError(NSInteger code, NSString *message) {
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"联系人用户名或备注"; field.autocapitalizationType = UITextAutocapitalizationTypeNone; }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"测试内容"; }];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"仅保存本地" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSError *error = nil;
