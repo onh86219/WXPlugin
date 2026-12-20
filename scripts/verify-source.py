@@ -82,6 +82,16 @@ check('PATCH039 supports five trace stages and labels', 'stage > 5' in runtime_s
 check('PATCH039 read-only ABI inventory is ranked and bounded', '候选类 %lu、方法 %lu' in runtime_source and 'method_getTypeEncoding' in runtime_source and '仅枚举签名，不调用方法、不安装这些未知 ABI 的 Hook' in runtime_source)
 check('PATCH039 exposes full ABI components', '返回类型=%@' in runtime_source and '显式参数数=%u' in runtime_source and '参数类型=[%@]' in runtime_source)
 check('PATCH039 documents forwarding via File Transfer Assistant', '文件传输助手' in trace_source)
+contacts_source = (ROOT / 'WXContacts.mm').read_text(encoding='utf-8')
+contacts_header = (ROOT / 'WXContacts.h').read_text(encoding='utf-8')
+contacts_ui = (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8')
+check('PATCH042 avatar diagnostics are read-only and bounded',
+      'contactAvatarRuntimeDiagnostics' in contacts_header and
+      'contactAvatarRuntimeDiagnostics' in contacts_source and
+      'contactAvatarRuntimeDiagnostics' in contacts_ui and
+      'classCount < 80' in contacts_source and 'methodCountTotal < 900' in contacts_source and
+      '不调用头像 getter' in contacts_source and '通讯录头像接口诊断（只读）' in contacts_ui)
+
 
 tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
