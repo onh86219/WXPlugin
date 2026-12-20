@@ -20,7 +20,7 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
         _evidenceNote = [coder decodeObjectOfClass:NSString.class forKey:@"evidenceNote"] ?: @"";
         _updatedAt = [coder decodeObjectOfClass:NSDate.class forKey:@"updatedAt"] ?: NSDate.date;
         NSInteger value = [coder decodeIntegerForKey:@"status"];
-        _status = (value >= WXFriendAuditStatusUnreviewed && value <= WXFriendAuditStatusPossiblyUnavailable) ? value : WXFriendAuditStatusUnreviewed;
+        _status = (value >= WXFriendAuditStatusUnreviewed && value <= WXFriendAuditStatusPossiblyUnavailable) ? (WXFriendAuditStatus)value : WXFriendAuditStatusUnreviewed;
         _excluded = [coder decodeBoolForKey:@"excluded"];
     }
     return self;
@@ -174,14 +174,16 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.ioQueue, ^{
         WXFriendAuditRecord *candidate = [self copyRecord:record];
         candidate.updatedAt = NSDate.date;
         NSMutableArray *next = [self.storedRecords mutableCopy];
         NSUInteger index = [next indexOfObjectPassingTest:^BOOL(WXFriendAuditRecord *item, NSUInteger idx, BOOL *stop) { (void)idx; (void)stop; return [item.userName isEqualToString:candidate.userName]; }];
         if (index == NSNotFound) [next addObject:candidate]; else next[index] = candidate;
-        if ([self persistRecords:next error:error]) { self.storedRecords = [next copy]; success = YES; }
+        if ([self persistRecords:next error:&blockError]) { self.storedRecords = [next copy]; success = YES; }
     });
+    if (error && blockError) *error = blockError;
     return success;
 
     }
@@ -199,6 +201,7 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.ioQueue, ^{
         NSMutableArray *next = [NSMutableArray arrayWithCapacity:self.storedRecords.count];
         BOOL found = NO;
@@ -207,9 +210,10 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
             if ([copy.userName isEqualToString:userName]) { copy.status = status; copy.updatedAt = NSDate.date; found = YES; }
             [next addObject:copy];
         }
-        if (!found) { if (error) *error = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5 userInfo:@{NSLocalizedDescriptionKey:@"找不到对应的好友检测记录。"}]; return; }
-        if ([self persistRecords:next error:error]) { self.storedRecords = [next copy]; success = YES; }
+        if (!found) { blockError = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5 userInfo:@{NSLocalizedDescriptionKey:@"找不到对应的好友检测记录。"}]; return; }
+        if ([self persistRecords:next error:&blockError]) { self.storedRecords = [next copy]; success = YES; }
     });
+    if (error && blockError) *error = blockError;
     return success;
 
     }
@@ -223,6 +227,7 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.ioQueue, ^{
         NSMutableArray *next = [NSMutableArray arrayWithCapacity:self.storedRecords.count];
         BOOL found = NO;
@@ -231,9 +236,10 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
             if ([copy.userName isEqualToString:userName]) { copy.excluded = excluded; copy.updatedAt = NSDate.date; found = YES; }
             [next addObject:copy];
         }
-        if (!found) { if (error) *error = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5 userInfo:@{NSLocalizedDescriptionKey:@"找不到对应的好友检测记录。"}]; return; }
-        if ([self persistRecords:next error:error]) { self.storedRecords = [next copy]; success = YES; }
+        if (!found) { blockError = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5 userInfo:@{NSLocalizedDescriptionKey:@"找不到对应的好友检测记录。"}]; return; }
+        if ([self persistRecords:next error:&blockError]) { self.storedRecords = [next copy]; success = YES; }
     });
+    if (error && blockError) *error = blockError;
     return success;
 
     }
@@ -248,6 +254,7 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.ioQueue, ^{
         NSMutableArray *next = [NSMutableArray array];
         BOOL found = NO;
@@ -256,12 +263,13 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
             [next addObject:[self copyRecord:item]];
         }
         if (!found) {
-            if (error) *error = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5
+            blockError = [NSError errorWithDomain:WXFriendAuditErrorDomain code:5
                 userInfo:@{NSLocalizedDescriptionKey:@"找不到对应的好友检测记录。"}];
             return;
         }
-        if ([self persistRecords:next error:error]) { self.storedRecords = [next copy]; success = YES; }
+        if ([self persistRecords:next error:&blockError]) { self.storedRecords = [next copy]; success = YES; }
     });
+    if (error && blockError) *error = blockError;
     return success;
 
     }
@@ -290,8 +298,7 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
     BOOL available = self.store.isAvailable;
     NSString *storageText = available ? @"本地记录存储正常。" : @"本地记录读取失败或存储路径不可用；为保护原始数据，当前已禁止写入。请检查存储空间或权限后重启插件。";
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), available ? 96 : 132)];
-    label.text = [NSString stringWithFormat:@"%@
-检测结果仅供人工复核。单次消息失败、网络异常或缓存缺失均不能证明对方已删除或拉黑你。本页面不自动发送探测消息。", storageText];
+    label.text = [NSString stringWithFormat:@"%@\n检测结果仅供人工复核。单次消息失败、网络异常或缓存缺失均不能证明对方已删除或拉黑你。本页面不自动发送探测消息。", storageText];
     label.numberOfLines = 0; label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; label.textColor = UIColor.secondaryLabelColor;
     label.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; label.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16);
     return label;
@@ -323,12 +330,12 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES]; WXFriendAuditRecord *record = self.visibleRecords[indexPath.row];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:record.userName message:@"请选择人工复核状态。此处不会执行微信好友探测或删除操作。" preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     NSArray *titles = @[@"未检查", @"目前看起来正常", @"待复核", @"可能不可用（非确定结论）"];
     for (NSInteger i = 0; i < titles.count; i++) [sheet addAction:[UIAlertAction actionWithTitle:titles[i] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { NSError *error = nil; if (![weakSelf.store setStatus:(WXFriendAuditStatus)i forUserName:record.userName error:&error]) [weakSelf showError:error]; [weakSelf reloadRows]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:record.excluded ? @"恢复到检测名单" : @"从检测名单剔除" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { NSError *error = nil; if (![weakSelf.store setExcluded:!record.excluded forUserName:record.userName error:&error]) [weakSelf showError:error]; [weakSelf reloadRows]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"删除本地记录" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) { NSError *error = nil; if (![weakSelf.store removeRecordForUserName:record.userName error:&error]) [weakSelf showError:error]; [weakSelf reloadRows]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { sheet.popoverPresentationController.sourceView = self.view; sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1); }
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -337,15 +344,15 @@ static NSString * const WXFriendAuditErrorDomain = @"com.wxplugin.friend-audit";
     [alert addTextFieldWithConfigurationHandler:^(UITextField *f) { f.placeholder = @"微信用户名（必填）"; f.autocapitalizationType = UITextAutocapitalizationTypeNone; }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *f) { f.placeholder = @"显示名称（可选）"; }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *f) { f.placeholder = @"证据/备注（可选）"; }];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *user = [alert.textFields[0].text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!user.length) { [weakSelf showError:[NSError errorWithDomain:WXFriendAuditErrorDomain code:2 userInfo:@{NSLocalizedDescriptionKey:@"微信用户名不能为空。"}]]; return; }
         WXFriendAuditRecord *record = [WXFriendAuditRecord new]; record.userName = user; record.displayName = alert.textFields[1].text ?: @""; record.evidenceNote = alert.textFields[2].text ?: @""; record.status = WXFriendAuditStatusUnreviewed;
         NSError *error = nil; if (![weakSelf.store upsertRecord:record error:&error]) [weakSelf showError:error]; [weakSelf reloadRows];
     }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-- (void)showError:(NSError *)error { UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault]]; [self presentViewController:a animated:YES completion:nil]; }
+- (void)showError:(NSError *)error { UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:a animated:YES completion:nil]; }
 @end
