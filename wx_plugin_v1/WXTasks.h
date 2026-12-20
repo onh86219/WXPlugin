@@ -1,0 +1,69 @@
+#import <Foundation/Foundation.h>
+#import "WXScheduleEngine.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, WXTaskState) {
+    WXTaskStateDraft = 0,
+    WXTaskStateScheduled = 1,
+    WXTaskStatePaused = 2,
+    WXTaskStateReadyForReview = 3,
+    WXTaskStateRunning = 4,
+    WXTaskStateSucceeded = 5,
+    WXTaskStateFailed = 6,
+    WXTaskStateCancelled = 7,
+};
+
+/// Immutable identity and lifecycle timestamps for one due schedule occurrence.
+/// This is local audit metadata only; it does not imply a message was sent.
+@interface WXTaskOccurrence : NSObject <NSSecureCoding, NSCopying>
+@property(nonatomic, copy) NSString *identifier;
+@property(nonatomic, copy, nullable) NSDate *scheduledDate;
+@property(nonatomic, copy, nullable) NSDate *reviewedDate;
+@property(nonatomic, copy, nullable) NSDate *startedDate;
+@property(nonatomic, copy, nullable) NSDate *finishedDate;
+@property(nonatomic) WXTaskState state;
+@end
+
+@interface WXTaskPlan : NSObject <NSSecureCoding, NSCopying>
+@property(nonatomic, copy) NSString *identifier;
+@property(nonatomic, copy) NSArray<NSString *> *userNames;
+@property(nonatomic, copy, nullable) NSDate *plannedFireDate;
+@property(nonatomic, copy, nullable) NSDate *baseFireDate;
+@property(nonatomic) NSInteger appliedOffsetSeconds;
+@property(nonatomic) WXScheduleRepeatMode repeatMode;
+@property(nonatomic) WXScheduleOffsetDirection offsetDirection;
+@property(nonatomic, copy) NSArray<NSNumber *> *weekdays;
+@property(nonatomic) NSInteger hour;
+@property(nonatomic) NSInteger minute;
+@property(nonatomic) NSInteger dayOfMonth;
+@property(nonatomic, copy, nullable) NSDate *onceDate;
+@property(nonatomic) BOOL enabled;
+@property(nonatomic) WXTaskState state;
+@property(nonatomic, copy, nullable) NSDate *lastRunDate;
+@property(nonatomic, copy, nullable) NSString *lastError;
+@property(nonatomic, copy) NSArray<WXTaskOccurrence *> *occurrences;
+@property(nonatomic) NSUInteger revision;
+/// Materializes and stores a single next execution time. Do not call on restore.
+- (BOOL)materializeNextRunAfter:(NSDate *)date calendar:(NSCalendar *)calendar
+                 minimumOffset:(NSInteger)minimum maximumOffset:(NSInteger)maximum;
+@end
+
+/// Atomic local task persistence. It only advances tasks to reviewable states;
+/// it deliberately does not send messages or perform contact mutations.
+@interface WXTaskStore : NSObject
++ (instancetype)sharedStore;
+@property(nonatomic, copy, readonly) NSString *storagePath;
+- (instancetype)initWithStoragePath:(NSString *)storagePath;
+- (NSArray<WXTaskPlan *> *)loadTasks:(NSError **)error;
+- (BOOL)saveTask:(WXTaskPlan *)task error:(NSError **)error;
+- (BOOL)deleteTaskWithIdentifier:(NSString *)identifier error:(NSError **)error;
+- (BOOL)setState:(WXTaskState)state forTask:(NSString *)identifier error:(NSError **)error;
+/// Moves due scheduled tasks to ReadyForReview; never executes them.
+- (NSArray<WXTaskPlan *> *)markDueTasksForReviewAtDate:(NSDate *)date error:(NSError **)error;
+/// Finalizes a locally reviewed occurrence and atomically schedules the next recurring date.
+/// This is local bookkeeping only; it never sends a message.
+- (BOOL)completeOccurrenceForTask:(NSString *)identifier atDate:(NSDate *)date
+                         calendar:(NSCalendar *)calendar error:(NSError **)error;
+@end
+NS_ASSUME_NONNULL_END

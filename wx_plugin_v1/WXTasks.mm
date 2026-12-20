@@ -1,0 +1,672 @@
+#import "WXTasks.h"
+#include <math.h>
+
+@implementation WXTaskOccurrence
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _identifier = NSUUID.UUID.UUIDString;
+        _state = WXTaskStateReadyForReview;
+    }
+    return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+    WXTaskOccurrence *copy = [[[self class] allocWithZone:zone] init];
+    copy.identifier = [self.identifier copy];
+    copy.scheduledDate = [self.scheduledDate copy];
+    copy.reviewedDate = [self.reviewedDate copy];
+    copy.startedDate = [self.startedDate copy];
+    copy.finishedDate = [self.finishedDate copy];
+    copy.state = self.state;
+    return copy;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeObject:self.scheduledDate forKey:@"scheduledDate"];
+    [coder encodeObject:self.reviewedDate forKey:@"reviewedDate"];
+    [coder encodeObject:self.startedDate forKey:@"startedDate"];
+    [coder encodeObject:self.finishedDate forKey:@"finishedDate"];
+    [coder encodeInteger:self.state forKey:@"state"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"];
+        _scheduledDate = [coder decodeObjectOfClass:NSDate.class forKey:@"scheduledDate"];
+        _reviewedDate = [coder decodeObjectOfClass:NSDate.class forKey:@"reviewedDate"];
+        _startedDate = [coder decodeObjectOfClass:NSDate.class forKey:@"startedDate"];
+        _finishedDate = [coder decodeObjectOfClass:NSDate.class forKey:@"finishedDate"];
+        NSInteger state = [coder containsValueForKey:@"state"] ? [coder decodeIntegerForKey:@"state"] : NSIntegerMin;
+        _state = (WXTaskState)state;
+    }
+    return self;
+}
+@end
+
+@implementation WXTaskPlan
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _identifier = NSUUID.UUID.UUIDString;
+        _userNames = @[];
+        _weekdays = @[];
+        _plannedFireDate = nil;
+        _repeatMode = WXScheduleRepeatOnce;
+        _offsetDirection = WXScheduleOffsetNone;
+        _enabled = YES;
+        _state = WXTaskStateDraft;
+        _occurrences = @[];
+    }
+    return self;
+}
+- (BOOL)materializeNextRunAfter:(NSDate *)date calendar:(NSCalendar *)calendar
+                 minimumOffset:(NSInteger)minimum maximumOffset:(NSInteger)maximum {
+    if (!date || !calendar || minimum < 0 || maximum < minimum || maximum > 3600 ||
+        self.offsetDirection < WXScheduleOffsetNone || self.offsetDirection > WXScheduleOffsetLater ||
+        self.repeatMode < WXScheduleRepeatOnce || self.repeatMode > WXScheduleRepeatMonthly) return NO;
+    NSDate *base = [WXScheduleEngine nextBaseDateAfter:date mode:self.repeatMode hour:self.hour
+                                               minute:self.minute weekdays:self.weekdays
+                                           dayOfMonth:self.dayOfMonth onceDate:self.onceDate calendar:calendar];
+    if (!base) return NO;
+    // Draw the offset exactly once. If an early offset pushes this occurrence
+    // into the past, retain that same offset and advance to the next recurrence.
+    // This avoids both a past-due task and a fresh random draw on each retry.
+    NSInteger offset = self.offsetDirection == WXScheduleOffsetNone ? 0 :
+        [WXScheduleEngine randomOffsetBetween:minimum maximum:maximum];
+    if (offset < 0) return NO;
+    for (NSUInteger attempt = 0; attempt < 370; attempt++) {
+        NSDate *actual = [WXScheduleEngine dateByApplyingOffset:offset direction:self.offsetDirection toBaseDate:base];
+        if (actual && [actual compare:date] == NSOrderedDescending) {
+            self.baseFireDate = base;
+            self.appliedOffsetSeconds = offset;
+            self.plannedFireDate = actual;
+            return YES;
+        }
+        // A one-time task has no later occurrence. Repeating tasks advance
+        // strictly beyond the skipped base date, preserving the selected offset.
+        if (self.repeatMode == WXScheduleRepeatOnce) return NO;
+        base = [WXScheduleEngine nextBaseDateAfter:base mode:self.repeatMode hour:self.hour
+                                           minute:self.minute weekdays:self.weekdays
+                                       dayOfMonth:self.dayOfMonth onceDate:self.onceDate calendar:calendar];
+        if (!base) return NO;
+    }
+    return NO;
+}
+- (id)copyWithZone:(NSZone *)zone {
+    WXTaskPlan *copy = [[[self class] allocWithZone:zone] init];
+    copy.identifier = [self.identifier copy];
+    copy.userNames = [self.userNames copy] ?: @[];
+    copy.plannedFireDate = [self.plannedFireDate copy];
+    copy.baseFireDate = [self.baseFireDate copy];
+    copy.appliedOffsetSeconds = self.appliedOffsetSeconds;
+    copy.repeatMode = self.repeatMode;
+    copy.offsetDirection = self.offsetDirection;
+    copy.weekdays = [self.weekdays copy] ?: @[];
+    copy.hour = self.hour;
+    copy.minute = self.minute;
+    copy.dayOfMonth = self.dayOfMonth;
+    copy.onceDate = [self.onceDate copy];
+    copy.enabled = self.enabled;
+    copy.state = self.state;
+    copy.lastRunDate = [self.lastRunDate copy];
+    copy.lastError = [self.lastError copy];
+    NSMutableArray<WXTaskOccurrence *> *occurrenceCopies = [NSMutableArray arrayWithCapacity:self.occurrences.count];
+    for (WXTaskOccurrence *occurrence in self.occurrences) [occurrenceCopies addObject:[occurrence copy]];
+    copy.occurrences = [occurrenceCopies copy];
+    copy.revision = self.revision;
+    return copy;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeObject:self.userNames forKey:@"users"];
+    [coder encodeObject:self.plannedFireDate forKey:@"fireDate"];
+    [coder encodeObject:self.baseFireDate forKey:@"baseFireDate"];
+    [coder encodeInteger:self.appliedOffsetSeconds forKey:@"offsetSeconds"];
+    [coder encodeInteger:self.repeatMode forKey:@"repeatMode"];
+    [coder encodeInteger:self.offsetDirection forKey:@"offsetDirection"];
+    [coder encodeObject:self.weekdays forKey:@"weekdays"];
+    [coder encodeInteger:self.hour forKey:@"hour"];
+    [coder encodeInteger:self.minute forKey:@"minute"];
+    [coder encodeInteger:self.dayOfMonth forKey:@"dayOfMonth"];
+    [coder encodeObject:self.onceDate forKey:@"onceDate"] ;
+    [coder encodeBool:self.enabled forKey:@"enabled"];
+    [coder encodeInteger:self.state forKey:@"state"];
+    [coder encodeObject:self.lastRunDate forKey:@"lastRunDate"];
+    [coder encodeObject:self.lastError forKey:@"lastError"];
+    [coder encodeObject:self.occurrences ?: @[] forKey:@"occurrences"];
+    [coder encodeInteger:(NSInteger)self.revision forKey:@"revision"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"];
+        _userNames = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, NSString.class, nil] forKey:@"users"];
+        _plannedFireDate = [coder decodeObjectOfClass:NSDate.class forKey:@"fireDate"];
+        _baseFireDate = [coder decodeObjectOfClass:NSDate.class forKey:@"baseFireDate"];
+        _appliedOffsetSeconds = [coder decodeIntegerForKey:@"offsetSeconds"];
+        NSInteger repeat = [coder containsValueForKey:@"repeatMode"] ? [coder decodeIntegerForKey:@"repeatMode"] : NSIntegerMin;
+        _repeatMode = (WXScheduleRepeatMode)repeat;
+        NSInteger direction = [coder containsValueForKey:@"offsetDirection"] ? [coder decodeIntegerForKey:@"offsetDirection"] : NSIntegerMin;
+        _offsetDirection = (WXScheduleOffsetDirection)direction;
+        _weekdays = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, NSNumber.class, nil] forKey:@"weekdays"];
+        _hour = [coder containsValueForKey:@"hour"] ? [coder decodeIntegerForKey:@"hour"] : NSIntegerMin;
+        _minute = [coder containsValueForKey:@"minute"] ? [coder decodeIntegerForKey:@"minute"] : NSIntegerMin;
+        _dayOfMonth = [coder containsValueForKey:@"dayOfMonth"] ? [coder decodeIntegerForKey:@"dayOfMonth"] : NSIntegerMin;
+        _onceDate = [coder decodeObjectOfClass:NSDate.class forKey:@"onceDate"];
+        _enabled = [coder decodeBoolForKey:@"enabled"];
+        NSInteger state = [coder containsValueForKey:@"state"] ? [coder decodeIntegerForKey:@"state"] : NSIntegerMin;
+        _state = (WXTaskState)state;
+        _lastRunDate = [coder decodeObjectOfClass:NSDate.class forKey:@"lastRunDate"];
+        _lastError = [coder decodeObjectOfClass:NSString.class forKey:@"lastError"];
+        NSSet *occurrenceClasses = [NSSet setWithObjects:NSArray.class, WXTaskOccurrence.class, NSString.class, NSDate.class, NSNumber.class, nil];
+        NSArray *decodedOccurrences = [coder decodeObjectOfClasses:occurrenceClasses forKey:@"occurrences"];
+        _occurrences = [decodedOccurrences isKindOfClass:NSArray.class] ? decodedOccurrences : @[];
+        _revision = (NSUInteger)([coder containsValueForKey:@"revision"] ? [coder decodeIntegerForKey:@"revision"] : NSIntegerMin);
+    }
+    return self;
+}
+@end
+
+
+static BOOL WXTaskFail(NSError **error, NSInteger code, NSString *message) {
+    if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:code
+                                        userInfo:@{NSLocalizedDescriptionKey: message ?: @"Invalid task archive."}];
+    return NO;
+}
+
+static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
+    if (![task isKindOfClass:WXTaskPlan.class])
+        return WXTaskFail(error, 10, @"Task record has an unsupported type; original data was preserved.");
+    if (![task.identifier isKindOfClass:NSString.class] || task.identifier.length == 0)
+        return WXTaskFail(error, 11, @"Task identifier is missing or invalid; original data was preserved.");
+    if (![task.userNames isKindOfClass:NSArray.class] || task.userNames.count > 500)
+        return WXTaskFail(error, 12, @"Task recipient list is invalid or exceeds 500 entries; original data was preserved.");
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    for (id value in task.userNames) {
+        if (![value isKindOfClass:NSString.class] || [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0 || [names containsObject:value])
+            return WXTaskFail(error, 13, @"Task recipients contain an empty, invalid or duplicate username; original data was preserved.");
+        [names addObject:value];
+    }
+    if (task.repeatMode < WXScheduleRepeatOnce || task.repeatMode > WXScheduleRepeatMonthly ||
+        task.offsetDirection < WXScheduleOffsetNone || task.offsetDirection > WXScheduleOffsetLater ||
+        task.state < WXTaskStateDraft || task.state > WXTaskStateCancelled)
+        return WXTaskFail(error, 14, @"Task contains an unknown repeat, offset or state value; original data was preserved.");
+    if (task.hour < 0 || task.hour > 23 || task.minute < 0 || task.minute > 59 ||
+        task.dayOfMonth < 1 || task.dayOfMonth > 31 || task.appliedOffsetSeconds < 0 || task.appliedOffsetSeconds > 3600)
+        return WXTaskFail(error, 15, @"Task calendar or offset fields are outside valid ranges; original data was preserved.");
+    if (task.plannedFireDate && ![task.plannedFireDate isKindOfClass:NSDate.class])
+        return WXTaskFail(error, 16, @"Task planned date is invalid; original data was preserved.");
+    if (task.baseFireDate && ![task.baseFireDate isKindOfClass:NSDate.class])
+        return WXTaskFail(error, 17, @"Task base date is invalid; original data was preserved.");
+    if (task.onceDate && ![task.onceDate isKindOfClass:NSDate.class])
+        return WXTaskFail(error, 18, @"Task one-time date is invalid; original data was preserved.");
+    if (task.lastRunDate && ![task.lastRunDate isKindOfClass:NSDate.class])
+        return WXTaskFail(error, 19, @"Task last-run date is invalid; original data was preserved.");
+    if (task.lastError && ![task.lastError isKindOfClass:NSString.class])
+        return WXTaskFail(error, 20, @"Task error field is invalid; original data was preserved.");
+    if (![task.weekdays isKindOfClass:NSArray.class])
+        return WXTaskFail(error, 21, @"Task weekday list is invalid; original data was preserved.");
+    NSMutableSet<NSNumber *> *days = [NSMutableSet set];
+    for (id value in task.weekdays) {
+        if (![value isKindOfClass:NSNumber.class])
+            return WXTaskFail(error, 22, @"Task weekday list contains a non-numeric value; original data was preserved.");
+        NSInteger day = [value integerValue];
+        if (day < 1 || day > 7 || [days containsObject:@(day)])
+            return WXTaskFail(error, 23, @"Task weekday list contains an invalid or duplicate day; original data was preserved.");
+        [days addObject:@(day)];
+    }
+    if (task.repeatMode == WXScheduleRepeatWeekly && task.state != WXTaskStateDraft && days.count == 0)
+        return WXTaskFail(error, 24, @"Weekly task must contain at least one weekday; original data was preserved.");
+    if (task.state == WXTaskStateScheduled && (!task.enabled || !task.plannedFireDate || !task.baseFireDate || task.userNames.count == 0 || (task.repeatMode == WXScheduleRepeatOnce && !task.onceDate)))
+        return WXTaskFail(error, 25, @"Scheduled task requires an enabled state, planned date and 1–500 recipients; original data was preserved.");
+    if (task.offsetDirection == WXScheduleOffsetNone && task.appliedOffsetSeconds != 0)
+        return WXTaskFail(error, 29, @"Task offset direction and applied offset disagree; original data was preserved.");
+    if (task.plannedFireDate && task.baseFireDate) {
+        NSTimeInterval expectedDelta = task.offsetDirection == WXScheduleOffsetEarlier ? -(NSTimeInterval)task.appliedOffsetSeconds :
+                                       task.offsetDirection == WXScheduleOffsetLater ? (NSTimeInterval)task.appliedOffsetSeconds : 0.0;
+        NSTimeInterval actualDelta = [task.plannedFireDate timeIntervalSinceDate:task.baseFireDate];
+        if (fabs(actualDelta - expectedDelta) > 0.5)
+            return WXTaskFail(error, 40, @"Task planned date does not match its persisted base date and offset; original data was preserved.");
+    }
+    if (task.state == WXTaskStateScheduled && task.plannedFireDate && task.baseFireDate &&
+        [task.plannedFireDate compare:task.baseFireDate] == NSOrderedSame &&
+        task.offsetDirection != WXScheduleOffsetNone && task.appliedOffsetSeconds != 0)
+        return WXTaskFail(error, 41, @"Scheduled task offset metadata is inconsistent; original data was preserved.");
+    if (![task.occurrences isKindOfClass:NSArray.class] || task.occurrences.count > 10000)
+        return WXTaskFail(error, 45, @"Task occurrence history is invalid or exceeds its safety limit; original data was preserved.");
+    NSMutableSet<NSString *> *occurrenceIDs = [NSMutableSet set];
+    NSMutableSet<NSString *> *occurrenceDates = [NSMutableSet set];
+    WXTaskOccurrence *openOccurrence = nil;
+    NSUInteger openOccurrenceCount = 0;
+    for (id item in task.occurrences) {
+        if (![item isKindOfClass:WXTaskOccurrence.class])
+            return WXTaskFail(error, 46, @"Task occurrence history contains an unsupported record; original data was preserved.");
+        WXTaskOccurrence *occurrence = (WXTaskOccurrence *)item;
+        if (![occurrence.identifier isKindOfClass:NSString.class] || occurrence.identifier.length == 0 ||
+            ![occurrence.scheduledDate isKindOfClass:NSDate.class] || ![occurrence.reviewedDate isKindOfClass:NSDate.class] ||
+            (occurrence.startedDate && ![occurrence.startedDate isKindOfClass:NSDate.class]) ||
+            (occurrence.finishedDate && ![occurrence.finishedDate isKindOfClass:NSDate.class]) ||
+            occurrence.state < WXTaskStateReadyForReview || occurrence.state > WXTaskStateCancelled ||
+            [occurrenceIDs containsObject:occurrence.identifier])
+            return WXTaskFail(error, 47, @"Task occurrence history contains invalid or duplicate identity/state data; original data was preserved.");
+        NSString *dateKey = [NSString stringWithFormat:@"%.6f", occurrence.scheduledDate.timeIntervalSince1970];
+        if ([occurrenceDates containsObject:dateKey])
+            return WXTaskFail(error, 48, @"Task occurrence history contains duplicate scheduled occurrences; original data was preserved.");
+        [occurrenceIDs addObject:occurrence.identifier];
+        [occurrenceDates addObject:dateKey];
+        if (occurrence.state == WXTaskStateReadyForReview && (occurrence.startedDate || occurrence.finishedDate))
+            return WXTaskFail(error, 49, @"Unstarted occurrence contains start/finish timestamps; original data was preserved.");
+        if (occurrence.state == WXTaskStateRunning && (!occurrence.startedDate || occurrence.finishedDate || [occurrence.startedDate compare:occurrence.reviewedDate] == NSOrderedAscending))
+            return WXTaskFail(error, 49, @"Running occurrence timestamps are inconsistent; original data was preserved.");
+        if ((occurrence.state == WXTaskStateSucceeded || occurrence.state == WXTaskStateFailed || occurrence.state == WXTaskStateCancelled) && !occurrence.finishedDate)
+            return WXTaskFail(error, 50, @"Finished occurrence is missing its completion timestamp; original data was preserved.");
+        if (occurrence.finishedDate && occurrence.startedDate && [occurrence.finishedDate compare:occurrence.startedDate] == NSOrderedAscending)
+            return WXTaskFail(error, 50, @"Occurrence completion precedes its start timestamp; original data was preserved.");
+        if ([occurrence.reviewedDate compare:occurrence.scheduledDate] == NSOrderedAscending)
+            return WXTaskFail(error, 50, @"Occurrence review precedes its scheduled date; original data was preserved.");
+        if (occurrence.finishedDate && [occurrence.finishedDate compare:occurrence.reviewedDate] == NSOrderedAscending)
+            return WXTaskFail(error, 50, @"Occurrence completion precedes its review timestamp; original data was preserved.");
+        if (!occurrence.finishedDate) { openOccurrence = occurrence; openOccurrenceCount += 1; }
+    }
+    if (openOccurrenceCount > 1 ||
+        (openOccurrence && task.state != WXTaskStateReadyForReview && task.state != WXTaskStateRunning) ||
+        (openOccurrence && openOccurrence.state != task.state))
+        return WXTaskFail(error, 60, @"Task state and its open occurrence are inconsistent; original data was preserved.");
+    if (task.revision > (NSUInteger)NSIntegerMax)
+        return WXTaskFail(error, 26, @"Task revision is outside the supported range; original data was preserved.");
+    return YES;
+}
+
+
+@implementation WXTaskStore
++ (instancetype)sharedStore {
+    // Cache only a successfully constructed instance. A transient filesystem
+    // failure must not permanently consume a dispatch_once token.
+    static WXTaskStore *store = nil;
+    @synchronized ([WXTaskStore class]) {
+        if (store) return store;
+
+        NSFileManager *manager = [NSFileManager defaultManager];
+        NSURL *support = [[manager URLsForDirectory:NSApplicationSupportDirectory
+                                           inDomains:NSUserDomainMask] firstObject];
+        if (!support) {
+            NSLog(@"[WXPlugin] task store unavailable: Application Support URL is nil");
+            return nil;
+        }
+
+        NSURL *folder = [support URLByAppendingPathComponent:@"WXPlugin" isDirectory:YES];
+        NSError *directoryError = nil;
+        if (![manager createDirectoryAtURL:folder
+               withIntermediateDirectories:YES
+                                attributes:nil
+                                     error:&directoryError]) {
+            NSLog(@"[WXPlugin] task store directory creation failed: %@", directoryError);
+            return nil;
+        }
+
+        NSString *path = [[folder URLByAppendingPathComponent:@"tasks.archive"] path];
+        if (path.length == 0) {
+            NSLog(@"[WXPlugin] task store unavailable: storage path is empty");
+            return nil;
+        }
+
+        WXTaskStore *candidate = [[self alloc] initWithStoragePath:path];
+        if (!candidate) {
+            NSLog(@"[WXPlugin] task store initialization failed");
+            return nil;
+        }
+        store = candidate;
+    }
+    return store;
+}
+- (instancetype)initWithStoragePath:(NSString *)storagePath {
+    NSParameterAssert(storagePath.length > 0);
+    if ((self = [super init])) _storagePath = [storagePath copy];
+    return self;
+}
+- (NSArray<WXTaskPlan *> *)readUnlocked:(NSError **)error {
+    NSError *readError = nil;
+    NSData *data = [NSData dataWithContentsOfFile:self.storagePath options:0 error:&readError];
+    if (!data) {
+        if (error) *error = readError ?: [NSError errorWithDomain:@"WXTaskStore" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Task archive could not be read; original data was preserved."}];
+        return nil;
+    }
+    NSSet *classes = [NSSet setWithObjects:NSArray.class, WXTaskPlan.class, WXTaskOccurrence.class, NSString.class, NSDate.class, NSNumber.class, nil];
+    NSError *decodeError = nil;
+    id decoded = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&decodeError];
+    if (![decoded isKindOfClass:NSArray.class]) {
+        if (error) *error = decodeError ?: [NSError errorWithDomain:@"WXTaskStore" code:4 userInfo:@{NSLocalizedDescriptionKey:@"Task archive has an invalid root object; original data was preserved."}];
+        return nil;
+    }
+    NSMutableArray<WXTaskPlan *> *valid = [NSMutableArray arrayWithCapacity:[(NSArray *)decoded count]];
+    NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
+    for (id item in (NSArray *)decoded) {
+        if (![item isKindOfClass:WXTaskPlan.class] || !WXTaskIsValid((WXTaskPlan *)item, error)) return nil;
+        WXTaskPlan *task = (WXTaskPlan *)item;
+        if ([identifiers containsObject:task.identifier]) {
+            WXTaskFail(error, 27, @"Task archive contains duplicate task identifiers; original data was preserved.");
+            return nil;
+        }
+        [identifiers addObject:task.identifier];
+        [valid addObject:task];
+    }
+    return [valid copy];
+}
+- (NSArray<WXTaskPlan *> *)loadTasks:(NSError **)error {
+    @synchronized ([WXTaskStore class]) {
+        // fileExistsAtPath: may report NO for both a missing file and a path
+        // that cannot be inspected. Only an explicit Cocoa "no such file"
+        // result is treated as a fresh store; permission and I/O failures
+        // must lock writes rather than masquerade as an empty task list.
+        NSError *attributesError = nil;
+        NSDictionary *attributes = [[NSFileManager defaultManager]
+            attributesOfItemAtPath:self.storagePath error:&attributesError];
+        if (!attributes) {
+            BOOL definitelyMissing = [attributesError.domain isEqualToString:NSCocoaErrorDomain] &&
+                                      attributesError.code == NSFileNoSuchFileError;
+            if (definitelyMissing) return @[];
+            if (error) *error = attributesError ?: [NSError errorWithDomain:@"WXTaskStore" code:30
+                userInfo:@{NSLocalizedDescriptionKey:@"Task archive path could not be inspected; original data was preserved."}];
+            return nil;
+        }
+        if ([attributes[NSFileType] isEqualToString:NSFileTypeDirectory]) {
+            if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:31
+                userInfo:@{NSLocalizedDescriptionKey:@"Task archive path points to a directory; original data was preserved."}];
+            return nil;
+        }
+        // Do not turn a corrupt/unreadable archive into an empty task list:
+        // callers that mutate the store must not overwrite recoverable data.
+        return [self readUnlocked:error];
+    }
+}
+- (BOOL)writeTasks:(NSArray<WXTaskPlan *> *)tasks error:(NSError **)error {
+    NSError *archiveError = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:tasks requiringSecureCoding:YES error:&archiveError];
+    if (!data) { if (error) *error = archiveError; return NO; }
+    NSString *directory = [self.storagePath stringByDeletingLastPathComponent];
+    NSError *dirError = nil;
+    BOOL directoryReady = [[NSFileManager defaultManager]
+        createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&dirError];
+    if (!directoryReady) {
+        if (error) *error = dirError ?: [NSError errorWithDomain:@"WXTaskStore" code:32
+            userInfo:@{NSLocalizedDescriptionKey:@"Task storage directory could not be prepared; existing task data was preserved."}];
+        return NO;
+    }
+    return [data writeToFile:self.storagePath options:NSDataWritingAtomic error:error];
+}
+- (BOOL)saveTask:(WXTaskPlan *)task error:(NSError **)error {
+    if (!WXTaskIsValid(task, error)) return NO;
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSError *copyError = nil;
+        NSData *copyData = [NSKeyedArchiver archivedDataWithRootObject:task requiringSecureCoding:YES error:&copyError];
+        WXTaskPlan *candidate = copyData ? [NSKeyedUnarchiver unarchivedObjectOfClass:WXTaskPlan.class fromData:copyData error:&copyError] : nil;
+        if (!candidate) { if (error) *error = copyError; return NO; }
+        NSMutableArray *tasks = [loaded mutableCopy];
+        NSUInteger index = [tasks indexOfObjectPassingTest:^BOOL(WXTaskPlan *obj, NSUInteger idx, BOOL *stop) { return [obj.identifier isEqualToString:candidate.identifier]; }];
+        if (index == NSNotFound) {
+            // New tasks must start at revision zero. This prevents callers from
+            // introducing an arbitrary revision that could mask stale state.
+            if (candidate.revision != 0) {
+                return WXTaskFail(error, 35, @"A new task must start at revision zero.");
+            }
+        } else {
+            WXTaskPlan *stored = tasks[index];
+            // Optimistic concurrency: a stale in-memory task must never replace
+            // a newer archive revision written by another screen/store instance.
+            if (candidate.revision != stored.revision) {
+                return WXTaskFail(error, 36, @"Task changed since it was loaded; reload it before saving.");
+            }
+            if (stored.revision >= (NSUInteger)NSIntegerMax) {
+                return WXTaskFail(error, 37, @"Task revision limit reached; the task was not changed.");
+            }
+        }
+        candidate.revision += 1;
+        if (index == NSNotFound) [tasks addObject:candidate]; else tasks[index] = candidate;
+        if (![self writeTasks:tasks error:error]) return NO;
+        task.revision = candidate.revision;
+        return YES;
+    }
+}
+- (BOOL)deleteTaskWithIdentifier:(NSString *)identifier error:(NSError **)error {
+    if (![identifier isKindOfClass:NSString.class] || identifier.length == 0)
+        return WXTaskFail(error, 30, @"Task identifier is empty or invalid.");
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSMutableArray *tasks = [loaded mutableCopy];
+        NSIndexSet *indexes = [tasks indexesOfObjectsPassingTest:^BOOL(WXTaskPlan *obj, NSUInteger idx, BOOL *stop) { return [obj.identifier isEqualToString:identifier]; }];
+        if (!indexes.count) return WXTaskFail(error, 31, @"Task identifier was not found; no task was deleted.");
+        [tasks removeObjectsAtIndexes:indexes];
+        return [self writeTasks:tasks error:error];
+    }
+}
+- (BOOL)setState:(WXTaskState)state forTask:(NSString *)identifier error:(NSError **)error {
+    if (state < WXTaskStateDraft || state > WXTaskStateCancelled)
+        return WXTaskFail(error, 32, @"Task state value is invalid.");
+    if (![identifier isKindOfClass:NSString.class] || identifier.length == 0)
+        return WXTaskFail(error, 33, @"Task identifier is empty or invalid.");
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSMutableArray *tasks = [loaded mutableCopy];
+        WXTaskPlan *target = nil;
+        for (WXTaskPlan *task in tasks) if ([task.identifier isEqualToString:identifier]) { target = task; break; }
+        if (!target) return WXTaskFail(error, 28, @"Task identifier was not found.");
+        BOOL allowed = NO;
+        switch (target.state) {
+            case WXTaskStateDraft: allowed = (state == WXTaskStateScheduled || state == WXTaskStateCancelled); break;
+            case WXTaskStateScheduled: allowed = (state == WXTaskStatePaused || state == WXTaskStateCancelled); break;
+            case WXTaskStatePaused: allowed = (state == WXTaskStateScheduled || state == WXTaskStateCancelled); break;
+            // Re-scheduling requires materializing and persisting a fresh fire date.
+            // This state-only API cannot safely do that, so it is intentionally disallowed.
+            case WXTaskStateReadyForReview: allowed = (state == WXTaskStateRunning || state == WXTaskStateCancelled); break;
+            case WXTaskStateRunning: allowed = (state == WXTaskStateFailed); break;
+            case WXTaskStateFailed: allowed = (state == WXTaskStateCancelled); break;
+            default: allowed = NO; break;
+        }
+        if (!allowed) {
+            if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:3 userInfo:@{NSLocalizedDescriptionKey:@"Illegal task state transition"}];
+            return NO;
+        }
+        if (state == WXTaskStateScheduled) {
+            if (target.userNames.count == 0 || target.userNames.count > 500) {
+                if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:6 userInfo:@{NSLocalizedDescriptionKey:@"Cannot schedule: 1–500 recipients are required."}];
+                return NO;
+            }
+            NSDate *now = NSDate.date;
+            if (!target.plannedFireDate || !target.baseFireDate) {
+                if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:42 userInfo:@{NSLocalizedDescriptionKey:@"Cannot schedule: the task has no materialized execution date."}];
+                return NO;
+            }
+            // Resuming an overdue paused recurring task advances to the next
+            // valid occurrence using its already-persisted offset. It never
+            // redraws randomness or revives an execution in the past.
+            if ([target.plannedFireDate compare:now] != NSOrderedDescending) {
+                if (target.repeatMode == WXScheduleRepeatOnce) {
+                    if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:43 userInfo:@{NSLocalizedDescriptionKey:@"This one-time task has expired and cannot be resumed."}];
+                    return NO;
+                }
+                NSCalendar *calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+                NSDate *nextBase = [WXScheduleEngine nextBaseDateAfter:now mode:target.repeatMode hour:target.hour
+                                                               minute:target.minute weekdays:target.weekdays
+                                                           dayOfMonth:target.dayOfMonth onceDate:target.onceDate calendar:calendar];
+                NSDate *nextPlanned = nextBase ? [WXScheduleEngine dateByApplyingOffset:target.appliedOffsetSeconds
+                    direction:target.offsetDirection toBaseDate:nextBase] : nil;
+                if (!nextBase || !nextPlanned || [nextPlanned compare:now] != NSOrderedDescending) {
+                    if (error) *error = [NSError errorWithDomain:@"WXTaskStore" code:44 userInfo:@{NSLocalizedDescriptionKey:@"No valid future occurrence is available for this paused task."}];
+                    return NO;
+                }
+                target.baseFireDate = nextBase;
+                target.plannedFireDate = nextPlanned;
+            }
+        }
+        if (target.revision >= (NSUInteger)NSIntegerMax)
+            return WXTaskFail(error, 38, @"Task revision limit reached; the task state was not changed.");
+        if (target.state == WXTaskStateReadyForReview || target.state == WXTaskStateRunning) {
+            NSMutableArray<WXTaskOccurrence *> *history = [NSMutableArray arrayWithCapacity:target.occurrences.count];
+            WXTaskOccurrence *active = nil;
+            for (WXTaskOccurrence *occurrence in target.occurrences) {
+                WXTaskOccurrence *copy = [occurrence copy];
+                if (!copy.finishedDate && (!active || [copy.reviewedDate compare:active.reviewedDate] == NSOrderedDescending)) active = copy;
+                [history addObject:copy];
+            }
+            if (!active && target.state == WXTaskStateReadyForReview && state == WXTaskStateRunning && target.plannedFireDate) {
+                // Backward-compatible migration for tasks that entered review before
+                // occurrence history existed. reviewedDate records first migration/use.
+                active = [WXTaskOccurrence new];
+                active.scheduledDate = target.plannedFireDate;
+                active.reviewedDate = NSDate.date;
+                [history addObject:active];
+            }
+            if (!active && state != WXTaskStateCancelled)
+                return WXTaskFail(error, 52, @"No open occurrence record exists for this task transition.");
+            if (state == WXTaskStateRunning) {
+                active.startedDate = NSDate.date;
+                active.state = WXTaskStateRunning;
+            } else if (state == WXTaskStateSucceeded || state == WXTaskStateFailed) {
+                if (target.state != WXTaskStateRunning || !active.startedDate)
+                    return WXTaskFail(error, 53, @"An occurrence must enter the running state before it can be finalized.");
+                active.finishedDate = NSDate.date;
+                active.state = state;
+                target.lastRunDate = active.finishedDate;
+                target.lastError = (state == WXTaskStateFailed ? (target.lastError ?: @"Occurrence marked failed.") : nil);
+            } else if (state == WXTaskStateCancelled && target.state == WXTaskStateReadyForReview && active) {
+                active.finishedDate = NSDate.date;
+                active.state = WXTaskStateCancelled;
+            }
+            target.occurrences = [history copy];
+        }
+        target.state = state; target.enabled = (state == WXTaskStateScheduled); target.revision += 1;
+        if (!WXTaskIsValid(target, error)) return NO;
+        return [self writeTasks:tasks error:error];
+    }
+}
+- (BOOL)completeOccurrenceForTask:(NSString *)identifier atDate:(NSDate *)date
+                         calendar:(NSCalendar *)calendar error:(NSError **)error {
+    if (![identifier isKindOfClass:NSString.class] || identifier.length == 0 ||
+        ![date isKindOfClass:NSDate.class] || ![calendar isKindOfClass:NSCalendar.class])
+        return WXTaskFail(error, 54, @"A valid task identifier, completion date and calendar are required.");
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSMutableArray<WXTaskPlan *> *tasks = [loaded mutableCopy];
+        WXTaskPlan *target = nil;
+        for (WXTaskPlan *task in tasks) {
+            if ([task.identifier isEqualToString:identifier]) { target = task; break; }
+        }
+        if (!target) return WXTaskFail(error, 28, @"Task identifier was not found.");
+        if (target.state != WXTaskStateRunning)
+            return WXTaskFail(error, 55, @"Only a locally running task can be completed.");
+        if (target.revision >= (NSUInteger)NSIntegerMax)
+            return WXTaskFail(error, 38, @"Task revision limit reached; the task was not changed.");
+
+        NSMutableArray<WXTaskOccurrence *> *history = [NSMutableArray arrayWithCapacity:target.occurrences.count];
+        WXTaskOccurrence *active = nil;
+        for (WXTaskOccurrence *item in target.occurrences) {
+            WXTaskOccurrence *copy = [item copy];
+            [history addObject:copy];
+            if (!copy.finishedDate && (!active || [copy.reviewedDate compare:active.reviewedDate] == NSOrderedDescending))
+                active = copy;
+        }
+        if (!active || active.state != WXTaskStateRunning || !active.startedDate)
+            return WXTaskFail(error, 56, @"No running occurrence with a start timestamp exists; task state was preserved.");
+        if ([date compare:active.startedDate] == NSOrderedAscending)
+            return WXTaskFail(error, 57, @"Completion date cannot precede the occurrence start date.");
+
+        // Compute the next recurrence before mutating the stored task. Keep the
+        // already-persisted offset; never draw a new random value on completion.
+        NSDate *nextBase = nil;
+        NSDate *nextPlanned = nil;
+        if (target.repeatMode != WXScheduleRepeatOnce) {
+            nextBase = [WXScheduleEngine nextBaseDateAfter:date mode:target.repeatMode hour:target.hour
+                minute:target.minute weekdays:target.weekdays dayOfMonth:target.dayOfMonth
+                onceDate:target.onceDate calendar:calendar];
+            for (NSUInteger attempt = 0; nextBase && attempt < 370; attempt++) {
+                nextPlanned = [WXScheduleEngine dateByApplyingOffset:target.appliedOffsetSeconds
+                    direction:target.offsetDirection toBaseDate:nextBase];
+                if (nextPlanned && [nextPlanned compare:date] == NSOrderedDescending) break;
+                nextBase = [WXScheduleEngine nextBaseDateAfter:nextBase mode:target.repeatMode hour:target.hour
+                    minute:target.minute weekdays:target.weekdays dayOfMonth:target.dayOfMonth
+                    onceDate:target.onceDate calendar:calendar];
+                nextPlanned = nil;
+            }
+            if (!nextBase || !nextPlanned || [nextPlanned compare:date] != NSOrderedDescending)
+                return WXTaskFail(error, 58, @"No valid future recurrence could be materialized; the running task was left unchanged.");
+        }
+
+        active.finishedDate = date;
+        active.state = WXTaskStateSucceeded;
+        target.lastRunDate = date;
+        target.lastError = nil;
+        if (target.repeatMode == WXScheduleRepeatOnce) {
+            target.state = WXTaskStateSucceeded;
+            target.enabled = NO;
+        } else {
+            target.baseFireDate = nextBase;
+            target.plannedFireDate = nextPlanned;
+            target.state = WXTaskStateScheduled;
+            target.enabled = YES;
+        }
+        target.occurrences = [history copy];
+        target.revision += 1;
+        if (!WXTaskIsValid(target, error)) return NO;
+        return [self writeTasks:tasks error:error];
+    }
+}
+
+- (NSArray<WXTaskPlan *> *)markDueTasksForReviewAtDate:(NSDate *)date error:(NSError **)error {
+    if (![date isKindOfClass:NSDate.class]) {
+        WXTaskFail(error, 34, @"A valid reference date is required to evaluate due tasks.");
+        return nil;
+    }
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return @[];
+        NSMutableArray *tasks = [loaded mutableCopy];
+        NSMutableArray *due = [NSMutableArray array];
+        BOOL changed = NO;
+        for (WXTaskPlan *task in tasks) {
+            if (task.state == WXTaskStateScheduled && task.enabled && task.plannedFireDate && [task.plannedFireDate compare:date] != NSOrderedDescending) {
+                if (task.revision >= (NSUInteger)NSIntegerMax) {
+                    WXTaskFail(error, 39, @"A due task reached the revision limit; no due-task transitions were saved.");
+                    return @[];
+                }
+                BOOL alreadyRecorded = NO;
+                for (WXTaskOccurrence *existing in task.occurrences) {
+                    if (fabs([existing.scheduledDate timeIntervalSinceDate:task.plannedFireDate]) < 0.5) {
+                        alreadyRecorded = YES; break;
+                    }
+                }
+                if (alreadyRecorded) {
+                    WXTaskFail(error, 51, @"A scheduled occurrence is already present in history while the task remains scheduled; no archive changes were made.");
+                    return @[];
+                }
+                WXTaskOccurrence *occurrence = [WXTaskOccurrence new];
+                occurrence.scheduledDate = task.plannedFireDate;
+                occurrence.reviewedDate = date;
+                occurrence.state = WXTaskStateReadyForReview;
+                NSMutableArray *history = [task.occurrences mutableCopy] ?: [NSMutableArray array];
+                while (history.count >= 10000) {
+                    NSUInteger removable = [history indexOfObjectPassingTest:^BOOL(WXTaskOccurrence *item, NSUInteger idx, BOOL *stop) {
+                        (void)idx; (void)stop; return item.finishedDate != nil;
+                    }];
+                    if (removable == NSNotFound) {
+                        WXTaskFail(error, 59, @"Occurrence history reached its safety limit and contains no finished record safe to prune.");
+                        return @[];
+                    }
+                    [history removeObjectAtIndex:removable];
+                }
+                [history addObject:occurrence];
+                task.occurrences = [history copy];
+                task.state = WXTaskStateReadyForReview; task.enabled = NO; task.revision += 1;
+                [due addObject:task]; changed = YES;
+            }
+        }
+        if (changed) {
+            for (WXTaskPlan *task in due) if (!WXTaskIsValid(task, error)) return @[];
+            if (![self writeTasks:tasks error:error]) return @[];
+        }
+        return [[NSArray alloc] initWithArray:due copyItems:YES];
+    }
+}
+@end

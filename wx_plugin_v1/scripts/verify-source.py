@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Static packaging/source checks; does not compile Objective-C or Logos."""
+from pathlib import Path
+import plistlib
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+errors = []
+checks = []
+
+def check(name, condition, detail=''):
+    checks.append((name, bool(condition), detail))
+    if not condition:
+        errors.append(name)
+
+makefile = (ROOT / 'Makefile').read_text(encoding='utf-8')
+match = re.search(r'^WXPlugin_FILES\s*=\s*(.+)$', makefile, re.M)
+sources = match.group(1).split() if match else []
+check('Makefile declares WXPlugin_FILES', bool(match))
+check('Makefile source list has no duplicates', len(sources) == len(set(sources)), f'{len(sources)} entries')
+check('All listed source files exist', bool(sources) and all((ROOT / s).is_file() for s in sources), f'{sum((ROOT / s).is_file() for s in sources)}/{len(sources)} exist')
+
+missing_imports = []
+for path in ROOT.glob('*'):
+    if path.suffix not in {'.h', '.m', '.mm', '.xm'}:
+        continue
+    try:
+        content = path.read_text(encoding='utf-8')
+    except UnicodeDecodeError:
+        continue
+    for imported in re.findall(r'^\s*#\s*import\s+"([^"]+)"', content, re.M):
+        if not (ROOT / imported).is_file():
+            missing_imports.append(f'{path.name}: {imported}')
+check('Quoted local imports resolve', not missing_imports, '; '.join(missing_imports[:8]))
+
+try:
+    with (ROOT / 'WXPlugin.plist').open('rb') as handle:
+        filter_plist = plistlib.load(handle)
+    bundles = filter_plist.get('Filter', {}).get('Bundles', [])
+    plist_ok = isinstance(bundles, list) and len(bundles) == 1 and all(isinstance(x, str) and x for x in bundles)
+except Exception as exc:
+    plist_ok = False
+    bundles = []
+    check('WXPlugin.plist parses and contains one bundle filter', False, str(exc))
+else:
+    check('WXPlugin.plist parses and contains one bundle filter', plist_ok, ', '.join(bundles))
+
+control = (ROOT / 'control').read_text(encoding='utf-8') if (ROOT / 'control').is_file() else ''
+required_fields = ('Package:', 'Name:', 'Version:', 'Architecture:', 'Description:')
+check('Debian control has required fields', all(re.search(rf'^{re.escape(field)}\s*\S', control, re.M) for field in required_fields))
+arch_match = re.search(r'^Architecture:\s*(\S+)', control, re.M)
+check('Debian package architecture matches ARM64 target', bool(arch_match and arch_match.group(1) == 'iphoneos-arm64' and re.search(r'^ARCHS\s*=\s*arm64\s*$', makefile, re.M)), arch_match.group(1) if arch_match else 'missing')
+check('Theos tweak target and package filter filename align', bool(re.search(r'^TWEAK_NAME\s*=\s*WXPlugin\s*$', makefile, re.M) and (ROOT / 'WXPlugin.plist').is_file()))
+check('Deployment target is explicitly iOS 15.0 or newer', bool(re.search(r'^TARGET\s*=\s*iphone:clang:[^:]+:15\.0\s*$', makefile, re.M)))
+check('Build environment script exists and is executable', (ROOT / 'scripts/check-build-env.sh').is_file() and (ROOT / 'scripts/check-build-env.sh').stat().st_mode & 0o111)
+
+print('WXPlugin static source verification')
+print('-----------------------------------')
+for name, passed, detail in checks:
+    print(f"[{'PASS' if passed else 'FAIL'}] {name}" + (f' — {detail}' if detail else ''))
+print(f'\nResult: {len(checks) - len(errors)}/{len(checks)} checks passed')
+print('Note: no Objective-C/Logos compilation, linking, signing, injection, or runtime test is performed.')
+sys.exit(1 if errors else 0)
