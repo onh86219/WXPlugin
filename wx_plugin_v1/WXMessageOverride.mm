@@ -272,6 +272,7 @@ static NSString *WXMONormalizedIdentifier(id value) {
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.queue, ^{
         NSMutableArray *next = [self mutableRecordCopiesLocked];
         NSUInteger found = NSNotFound;
@@ -289,7 +290,7 @@ static NSString *WXMONormalizedIdentifier(id value) {
             record = next[found];
             // Do not silently replace the original snapshot on later edits.
             if (![record.originalText isEqualToString:originalText]) {
-                if (error) *error = WXMOError(4, @"原文快照与首次记录不一致，拒绝覆盖，避免绑定到错误消息。");
+                blockError = WXMOError(4, @"原文快照与首次记录不一致，拒绝覆盖，避免绑定到错误消息。");
                 return;
             }
             WXMessageOverrideRevision *revision = [WXMessageOverrideRevision new];
@@ -297,8 +298,9 @@ static NSString *WXMONormalizedIdentifier(id value) {
             record.revisions = [record.revisions arrayByAddingObject:revision];
         }
         record.overrideText = [overrideText copy]; record.updatedAt = NSDate.date; record.enabled = YES;
-        success = [self persistLocked:next error:error];
+        success = [self persistLocked:next error:&blockError];
     });
+    if (!success && error) *error = blockError;
     return success;
 
     }
@@ -313,10 +315,11 @@ static NSString *WXMONormalizedIdentifier(id value) {
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.queue, ^{
         if (self.storedStatus != WXMessageOverrideStoreStatusLoaded &&
             self.storedStatus != WXMessageOverrideStoreStatusNotFound) {
-            if (error) *error = WXMOError(1, @"覆盖记录存储状态未通过健康检查，已禁止操作以保护原文件。");
+            blockError = WXMOError(1, @"覆盖记录存储状态未通过健康检查，已禁止操作以保护原文件。");
             return;
         }
         NSMutableArray *next = [self mutableRecordCopiesLocked];
@@ -329,12 +332,13 @@ static NSString *WXMONormalizedIdentifier(id value) {
                 }
                 record.enabled = enabled;
                 record.updatedAt = NSDate.date;
-                success = [self persistLocked:next error:error];
+                success = [self persistLocked:next error:&blockError];
                 return;
             }
         }
         if (error) *error = WXMOError(5, @"找不到对应的消息覆盖记录。");
     });
+    if (!success && error) *error = blockError;
     return success;
 
     }
@@ -349,10 +353,11 @@ static NSString *WXMONormalizedIdentifier(id value) {
         return NO;
     }
     __block BOOL success = NO;
+    __block NSError *blockError = nil;
     dispatch_sync(self.queue, ^{
         if (self.storedStatus != WXMessageOverrideStoreStatusLoaded &&
             self.storedStatus != WXMessageOverrideStoreStatusNotFound) {
-            if (error) *error = WXMOError(1, @"覆盖记录存储状态未通过健康检查，已禁止操作以保护原文件。");
+            blockError = WXMOError(1, @"覆盖记录存储状态未通过健康检查，已禁止操作以保护原文件。");
             return;
         }
         NSMutableArray *next = [self mutableRecordCopiesLocked];
@@ -380,9 +385,10 @@ static NSString *WXMONormalizedIdentifier(id value) {
                 break;
             }
         }
-        if (!found) { if (error) *error = WXMOError(6, @"找不到对应的消息覆盖记录。"); return; }
-        success = [self persistLocked:next error:error];
+        if (!found) { blockError = WXMOError(6, @"找不到对应的消息覆盖记录。"); return; }
+        success = [self persistLocked:next error:&blockError];
     });
+    if (!success && error) *error = blockError;
     return success;
 
     }
@@ -448,7 +454,7 @@ static NSString *WXMONormalizedIdentifier(id value) {
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"原文快照"; }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"希望显示的文本"; }];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:@"保存测试记录" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSArray<UITextField *> *fields = alert.textFields;
         NSError *error = nil;
