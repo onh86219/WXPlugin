@@ -500,19 +500,27 @@ static BOOL WXAvatarPipelineInstallOne(Class cls, NSString *name, char expectedR
     }
     return YES;
 }
+static NSValue *WXAvatarPipelineBoxIMP(IMP implementation) {
+    return [NSValue valueWithBytes:&implementation objCType:@encode(IMP)];
+}
 static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
     Class cls = NSClassFromString(@"CContact");
     if (!cls) return @[@"CContact：未找到类"];
+    IMP objectWrapper = (IMP)WXAvatarPipelineObjectNoArgs;
+    IMP objectArgWrapper = (IMP)WXAvatarPipelineVoidObjectArg;
+    IMP voidWrapper = (IMP)WXAvatarPipelineVoidNoArgs;
+    IMP intWrapper = (IMP)WXAvatarPipelineIntNoArgs;
     NSArray<NSDictionary *> *specs = @[
-        @{@"name":@"m_nsHeadImgUrl", @"ret":@"@", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineObjectNoArgs]},
-        @{@"name":@"m_nsHeadHDImgUrl", @"ret":@"@", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineObjectNoArgs]},
-        @{@"name":@"tryHeadImgUrl:", @"ret":@"v", @"args":@[@"@"], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineVoidObjectArg]},
-        @{@"name":@"saveUserImage", @"ret":@"v", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineVoidNoArgs]},
-        @{@"name":@"getImageStatusCode", @"ret":@"i", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineIntNoArgs]}
+        @{@"name":@"m_nsHeadImgUrl", @"ret":@"@", @"args":@[], @"wrapper":WXAvatarPipelineBoxIMP(objectWrapper)},
+        @{@"name":@"m_nsHeadHDImgUrl", @"ret":@"@", @"args":@[], @"wrapper":WXAvatarPipelineBoxIMP(objectWrapper)},
+        @{@"name":@"tryHeadImgUrl:", @"ret":@"v", @"args":@[@"@"], @"wrapper":WXAvatarPipelineBoxIMP(objectArgWrapper)},
+        @{@"name":@"saveUserImage", @"ret":@"v", @"args":@[], @"wrapper":WXAvatarPipelineBoxIMP(voidWrapper)},
+        @{@"name":@"getImageStatusCode", @"ret":@"i", @"args":@[], @"wrapper":WXAvatarPipelineBoxIMP(intWrapper)}
     ];
     NSMutableArray<NSString *> *results = [NSMutableArray array];
     for (NSDictionary *spec in specs) {
-        IMP wrapper = (IMP)[spec[@"wrapper"] pointerValue];
+        IMP wrapper = NULL;
+        [spec[@"wrapper"] getValue:&wrapper];
         BOOL ok = WXAvatarPipelineInstallOne(cls, spec[@"name"], [spec[@"ret"] UTF8String][0], spec[@"args"], wrapper);
         [results addObject:[NSString stringWithFormat:@"%@：%@", spec[@"name"], ok ? @"观察器已安装/已存在" : @"未安装（方法不存在或 ABI 不匹配）"]];
     }

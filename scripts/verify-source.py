@@ -118,7 +118,7 @@ check('PATCH045 installs ABI-checked transparent observers for five known CConta
                                         'WXAvatarPipelineVoidNoArgs', 'WXAvatarPipelineIntNoArgs',
                                         'method_getNumberOfArguments(target) != expectedArguments.count + 2',
                                         'class_addMethod(cls, selector, wrapper, encoding)',
-                                        'WXAvatarPipelineMaxRecords = 300')) and
+                                        'WXAvatarPipelineMaxRecords = 300', 'WXAvatarPipelineBoxIMP', 'valueWithBytes:&implementation objCType:@encode(IMP)')) and
       all(x in runtime_header for x in ('startContactAvatarPipelineTrace', 'stopContactAvatarPipelineTraceAndReport')) and
       'PATCH045，只读' in (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8'))
 check('PATCH045 does not inspect avatar arguments, URL values, or image contents',
