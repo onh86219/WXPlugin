@@ -184,7 +184,7 @@
 
 - (void)showBatchActions {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"已选择 %lu 人", (unsigned long)self.selectedUserNames.count] message:@"批量操作仅作用于已选择的联系人。备注请求会显示为‘已提交调用’，不代表微信服务器已确认成功。" preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [sheet addAction:[UIAlertAction actionWithTitle:@"全选当前筛选结果" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         for (NSString *name in weakSelf.visibleUserNames) [weakSelf.selectedUserNames addObject:name];
         [weakSelf.tableView reloadData];
@@ -199,7 +199,7 @@
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { sheet.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem; }
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -229,8 +229,8 @@
     if (!self.selectedUserNames.count) { [self showMessage:@"请先选择联系人。" title:@"没有选择联系人"]; return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"批量修改备注" message:[NSString stringWithFormat:@"将对 %lu 位联系人提交相同备注修改请求。", (unsigned long)self.selectedUserNames.count] preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"输入新备注"; field.clearButtonMode = UITextFieldViewModeWhileEditing; }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel]];
+    __weak __typeof__(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"确认提交" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) {
         NSString *remark = alert.textFields.firstObject.text ?: @"";
         if (!remark.length) { [weakSelf showMessage:@"备注不能为空。" title:@"未提交"]; return; }
@@ -247,7 +247,7 @@
 }
 - (void)showMessage:(NSString *)message title:(NSString *)title {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 @end
