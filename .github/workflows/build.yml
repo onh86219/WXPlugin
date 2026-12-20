@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "wx_plugin_v1/**"
+      - "**"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -25,7 +25,6 @@ jobs:
           cache: true
 
       - name: Verify source and build environment
-        working-directory: wx_plugin_v1
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
@@ -35,18 +34,17 @@ jobs:
           make clean
 
       - name: Build ARM64 package
-        working-directory: wx_plugin_v1
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           make package FINALPACKAGE=1
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
-          mkdir -p ../build-output
-          cp packages/*.deb ../build-output/
-          find .theos -type f -name 'WXPlugin.dylib' -exec cp {} ../build-output/WXPlugin.dylib \\;
-          test -s ../build-output/WXPlugin.dylib
-          file ../build-output/WXPlugin.dylib
-          lipo -info ../build-output/WXPlugin.dylib
+          mkdir -p build-output
+          cp packages/*.deb build-output/
+          find .theos -type f -name 'WXPlugin.dylib' -exec cp {} build-output/WXPlugin.dylib \\;
+          test -s build-output/WXPlugin.dylib
+          file build-output/WXPlugin.dylib
+          lipo -info build-output/WXPlugin.dylib
 
       - name: Upload verified build outputs
         uses: actions/upload-artifact@v4
