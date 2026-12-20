@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSString *> *)tagRuntimeDiagnostics;
 /// Read-only runtime inspection of the contact cache and one sample CContact object.
 + (NSArray<NSString *> *)contactRuntimeDiagnostics;
+/// Read-only enumeration of avatar-related contact fields and runtime image/avatar APIs.
++ (NSArray<NSString *> *)contactAvatarRuntimeDiagnostics;
 /// Fail-closed placeholders: return nil until the concrete object argument contract is verified.
 + (nullable id)labelsForContact:(NSString *)userName;
 /// Fail-closed placeholder: does not invoke getContactsForLabel: while label object semantics are unknown.

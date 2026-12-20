@@ -286,6 +286,93 @@
     return lines.copy;
 }
 
+
++ (NSArray<NSString *> *)contactAvatarRuntimeDiagnostics {
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    [lines addObject:@"PATCH042 头像接口只读诊断：仅枚举运行时类名、属性/成员变量名称与类型、方法签名；不调用头像 getter，不读取成员变量值，不下载图片，不修改联系人。"];
+    id mgr = [WXRuntime serviceNamed:@"CContactMgr"];
+    if (!mgr) {
+        [lines addObject:@"CContactMgr 服务不可用；未检查联系人样本。"];
+    } else {
+        id raw = [self allContactUserNamesRaw];
+        id sampleName = nil;
+        if ([raw isKindOfClass:NSArray.class] || [raw isKindOfClass:NSOrderedSet.class] || [raw isKindOfClass:NSSet.class]) {
+            NSArray *items = [raw isKindOfClass:NSArray.class] ? raw : ([raw isKindOfClass:NSOrderedSet.class] ? [raw array] : [raw allObjects]);
+            for (id item in items) {
+                if ([item isKindOfClass:NSString.class] && [item length]) { sampleName = item; break; }
+                NSString *candidate = [self safeStringFromObject:item selectorName:@"userName"];
+                if (candidate.length) { sampleName = candidate; break; }
+            }
+        }
+        id contact = [sampleName isKindOfClass:NSString.class] ? [self contactForUserName:sampleName] : nil;
+        if (!contact) [lines addObject:@"未取得样本 CContact 对象；跳过联系人字段枚举。"];
+        else {
+            [lines addObject:[NSString stringWithFormat:@"样本联系人运行时类：%@", NSStringFromClass([contact class])]];
+            NSUInteger emitted = 0;
+            for (Class current = object_getClass(contact); current && current != NSObject.class && emitted < 100; current = class_getSuperclass(current)) {
+                unsigned int pc = 0; objc_property_t *props = class_copyPropertyList(current, &pc);
+                for (unsigned int i=0; i<pc && emitted<100; i++) {
+                    NSString *name = [NSString stringWithUTF8String:property_getName(props[i]) ?: ""];
+                    NSString *lower = name.lowercaseString;
+                    if ([lower containsString:@"avatar"] || [lower containsString:@"head"] || [lower containsString:@"image"] || [lower containsString:@"photo"] || [lower containsString:@"portrait"] || [lower containsString:@"thumb"]) {
+                        const char *attrs = property_getAttributes(props[i]);
+                        [lines addObject:[NSString stringWithFormat:@"联系人候选属性 %@ | %@",name,attrs?[NSString stringWithUTF8String:attrs]:@"?"]]; emitted++;
+                    }
+                }
+                free(props);
+                unsigned int ic=0; Ivar *ivars=class_copyIvarList(current,&ic);
+                for(unsigned int i=0;i<ic && emitted<100;i++){
+                    NSString *name=[NSString stringWithUTF8String:ivar_getName(ivars[i]) ?: ""];
+                    NSString *lower=name.lowercaseString;
+                    if([lower containsString:@"avatar"]||[lower containsString:@"head"]||[lower containsString:@"image"]||[lower containsString:@"photo"]||[lower containsString:@"portrait"]||[lower containsString:@"thumb"]){
+                        const char *type=ivar_getTypeEncoding(ivars[i]);
+                        [lines addObject:[NSString stringWithFormat:@"联系人候选成员变量 %@ | %@",name,type?[NSString stringWithUTF8String:type]:@"?"]]; emitted++;
+                    }
+                }
+                free(ivars);
+                unsigned int mc=0; Method *methods=class_copyMethodList(current,&mc);
+                for(unsigned int i=0;i<mc && emitted<100;i++){
+                    NSString *name=NSStringFromSelector(method_getName(methods[i]));
+                    NSString *lower=name.lowercaseString;
+                    if(!([lower containsString:@"avatar"]||[lower containsString:@"head"]||[lower containsString:@"image"]||[lower containsString:@"photo"]||[lower containsString:@"portrait"]||[lower containsString:@"thumb"])) continue;
+                    const char *abi=method_getTypeEncoding(methods[i]);
+                    [lines addObject:[NSString stringWithFormat:@"联系人候选方法 %@ | ABI=%@",name,abi?[NSString stringWithUTF8String:abi]:@"?"]]; emitted++;
+                }
+                free(methods);
+            }
+            if(!emitted) [lines addObject:@"联系人类层级未发现明显头像字段；头像可能由独立管理器提供。"];
+        }
+    }
+    int capacity=objc_getClassList(NULL,0);
+    if(capacity<=0){[lines addObject:@"运行时类列表不可用。"];return lines.copy;}
+    Class *classes=(Class *)calloc((size_t)capacity,sizeof(Class));
+    if(!classes){[lines addObject:@"无法分配运行时类列表缓冲区。"];return lines.copy;}
+    int actual=objc_getClassList(classes,capacity);
+    NSUInteger classCount=0, methodCountTotal=0;
+    for(int i=0;i<MIN(actual,capacity)&&classCount<80&&methodCountTotal<900;i++){
+        const char *rawName=class_getName(classes[i]); if(!rawName) continue;
+        NSString *className=[NSString stringWithUTF8String:rawName], *lower=className.lowercaseString;
+        BOOL match=[lower containsString:@"avatar"]||[lower containsString:@"headimage"]||[lower containsString:@"headimg"]||[lower containsString:@"imagecache"]||[lower containsString:@"image_manager"]||[lower containsString:@"imagemanager"]||[lower containsString:@"photo"]||[lower containsString:@"portrait"];
+        if(!match) continue;
+        classCount++; [lines addObject:[NSString stringWithFormat:@"头像/图片候选运行时类：%@",className]];
+        for(NSUInteger kind=0;kind<2&&methodCountTotal<900;kind++){
+            Class target=kind==0?classes[i]:object_getClass(classes[i]);
+            unsigned int count=0; Method *methods=class_copyMethodList(target,&count); NSUInteger perClass=0;
+            for(unsigned int j=0;j<count&&perClass<16&&methodCountTotal<900;j++){
+                NSString *sel=NSStringFromSelector(method_getName(methods[j])), *low=sel.lowercaseString;
+                if(!([low containsString:@"avatar"]||[low containsString:@"head"]||[low containsString:@"image"]||[low containsString:@"photo"]||[low containsString:@"portrait"]||[low containsString:@"thumb"])) continue;
+                const char *abi=method_getTypeEncoding(methods[j]);
+                [lines addObject:[NSString stringWithFormat:@"  %@方法 %@ | ABI=%@",kind==0?@"实例":@"类",sel,abi?[NSString stringWithUTF8String:abi]:@"?"]];
+                perClass++; methodCountTotal++;
+            }
+            free(methods);
+        }
+    }
+    free(classes);
+    [lines insertObject:[NSString stringWithFormat:@"头像/图片候选类：%lu；候选方法：%lu（受限枚举）",(unsigned long)classCount,(unsigned long)methodCountTotal] atIndex:1];
+    return lines.copy;
+}
+
 + (id)labelsForContact:(NSString *)userName {
     // Fail closed: static metadata proves only an object argument. It does not
     // prove this selector expects a username string rather than a CContact.
