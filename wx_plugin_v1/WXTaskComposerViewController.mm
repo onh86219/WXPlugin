@@ -104,5 +104,5 @@
     UIAlertController *done=[UIAlertController alertControllerWithTitle:@"任务已保存" message:[NSString stringWithFormat:@"%lu 位联系人\n计划执行：%@\n\n这是本地排期，不代表消息已发送。",(unsigned long)task.userNames.count,task.plannedFireDate] preferredStyle:UIAlertControllerStyleAlert];
     [done addAction:[UIAlertAction actionWithTitle:@"返回任务列表" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a){ [self dismissViewControllerAnimated:YES completion:nil]; }]]; [self presentViewController:done animated:YES completion:nil];
 }
-- (void)showError:(NSString *)message { UIAlertController *a=[UIAlertController alertControllerWithTitle:@"无法保存" message:message preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault]]; [self presentViewController:a animated:YES completion:nil]; }
+- (void)showError:(NSString *)message { UIAlertController *a=[UIAlertController alertControllerWithTitle:@"无法保存" message:message preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:a animated:YES completion:nil]; }
 @end
