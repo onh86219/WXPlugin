@@ -75,7 +75,6 @@ static BOOL WXPluginInsertNativeSettingsRow(UIViewController *controller) {
     if (!sectionClass || !cellClass ||
         !WXPluginMethodMatches((id)sectionClass, sectionFactory, "@", @[]) ||
         !WXPluginMethodMatches((id)cellClass, cellFactory, "@", @[@":", @"@", @"@"]) ||
-        !WXPluginMethodMatches((id)sectionClass, addCell, "v", @[@"@"]) ||
         !WXPluginMethodMatches(manager, insertSection, "v", @[@"@", @"I"]) ||
         !WXPluginMethodMatches(manager, reloadManagerTable, "v", @[])) {
         return NO;
@@ -83,6 +82,7 @@ static BOOL WXPluginInsertNativeSettingsRow(UIViewController *controller) {
 
     @try {
         id section = ((id (*)(id, SEL))objc_msgSend)((id)sectionClass, sectionFactory);
+        if (!section || !WXPluginMethodMatches(section, addCell, "v", @[@"@"])) return NO;
         id cell = ((id (*)(id, SEL, SEL, id, id))objc_msgSend)(
             (id)cellClass, cellFactory, @selector(wxplugin_openHome), controller, @"微信管理");
         if (!section || !cell) return NO;
