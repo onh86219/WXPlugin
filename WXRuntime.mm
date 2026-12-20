@@ -86,6 +86,74 @@ static BOOL WXMethodReturnsObjectWithArgumentTypes(id target, SEL selector, NSAr
     return [lines copy];
 }
 
++ (NSArray<NSString *> *)messageSendDiagnostics {
+    // Strictly read-only inventory: no candidate method is invoked and no
+    // message/contact content, usernames, paths, or runtime object values are read.
+    int capacity = objc_getClassList(NULL, 0);
+    if (capacity <= 0) return @[@"运行时类列表暂不可用。"];
+    Class *classes = (Class *)calloc((size_t)capacity, sizeof(Class));
+    if (!classes) return @[@"无法分配运行时诊断缓冲区。"];
+
+    int actual = objc_getClassList(classes, capacity);
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSUInteger matchedClasses = 0;
+    NSUInteger emittedMethods = 0;
+    const NSUInteger classLimit = 160;
+    const NSUInteger methodLimit = 24;
+    const NSUInteger lineLimit = 1400;
+    NSSet<NSString *> *classTerms = [NSSet setWithArray:@[@"message", @"msg", @"chat", @"send", @"media", @"file", @"upload", @"session", @"conversation"]];
+    NSSet<NSString *> *methodTerms = [NSSet setWithArray:@[@"send", @"addmsg", @"message", @"upload", @"attach", @"file", @"forward", @"enqueue", @"prepare", @"transfer"]];
+
+    for (int i = 0; i < MIN(actual, capacity) && matchedClasses < classLimit && lines.count < lineLimit; i++) {
+        Class cls = classes[i];
+        const char *rawName = class_getName(cls);
+        if (!rawName) continue;
+        NSString *className = [NSString stringWithUTF8String:rawName];
+        NSString *lowerClass = className.lowercaseString;
+        BOOL classMatches = NO;
+        for (NSString *term in classTerms) {
+            if ([lowerClass containsString:term]) { classMatches = YES; break; }
+        }
+        if (!classMatches) continue;
+
+        matchedClasses++;
+        [lines addObject:[NSString stringWithFormat:@"类：%@", className]];
+        // Include both instance and class methods, but report signatures only.
+        for (NSUInteger kind = 0; kind < 2 && lines.count < lineLimit; kind++) {
+            Class methodClass = kind == 0 ? cls : object_getClass(cls);
+            unsigned int count = 0;
+            Method *methods = class_copyMethodList(methodClass, &count);
+            NSUInteger classMethodCount = 0;
+            for (unsigned int j = 0; j < count && classMethodCount < methodLimit && lines.count < lineLimit; j++) {
+                SEL selector = method_getName(methods[j]);
+                const char *rawSelector = sel_getName(selector);
+                if (!rawSelector) continue;
+                NSString *selectorName = [NSString stringWithUTF8String:rawSelector];
+                NSString *lowerSelector = selectorName.lowercaseString;
+                BOOL methodMatches = NO;
+                for (NSString *term in methodTerms) {
+                    if ([lowerSelector containsString:term]) { methodMatches = YES; break; }
+                }
+                if (!methodMatches) continue;
+                const char *encoding = method_getTypeEncoding(methods[j]);
+                [lines addObject:[NSString stringWithFormat:@"  %@方法 %@ | ABI=%@",
+                    kind == 0 ? @"实例" : @"类",
+                    selectorName,
+                    encoding ? [NSString stringWithUTF8String:encoding] : @"?"]];
+                classMethodCount++;
+                emittedMethods++;
+            }
+            free(methods);
+        }
+    }
+    free(classes);
+    [lines insertObject:[NSString stringWithFormat:
+        @"只读诊断完成：匹配类 %lu 个、匹配方法 %lu 个。只枚举已加载类的类名、方法名和 Objective-C ABI；不会调用方法、创建消息、上传文件或读取任何联系人/消息内容。结果受 %lu 类、每类每种方法 %lu 条及总行数 %lu 的上限约束。",
+        (unsigned long)matchedClasses, (unsigned long)emittedMethods,
+        (unsigned long)classLimit, (unsigned long)methodLimit, (unsigned long)lineLimit] atIndex:0];
+    return [lines copy];
+}
+
 + (id)serviceNamed:(NSString *)className {
     if (![className isKindOfClass:NSString.class] || className.length == 0) return nil;
     @try {

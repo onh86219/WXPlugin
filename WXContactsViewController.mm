@@ -3,6 +3,7 @@
 #import "WXContactOps.h"
 #import "WXBatchPlan.h"
 #import "WXTaskComposerViewController.h"
+#import "WXRuntime.h"
 #import <objc/runtime.h>
 
 @interface WXContactsViewController () <UISearchResultsUpdating>
@@ -196,6 +197,7 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"检查任务名单（仅预览）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf showBatchPlanPreview]; }]];
     if (self.taskStore) [sheet addAction:[UIAlertAction actionWithTitle:@"用所选联系人创建定时任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf createTaskFromSelection]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"联系人运行时诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactRuntimeDiagnostics]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"消息发送接口诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runMessageSendDiagnostics]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
@@ -213,6 +215,18 @@
     UIPasteboard.generalPasteboard.string = report;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读诊断已完成"
         message:[NSString stringWithFormat:@"诊断结果共 %lu 行，已复制到剪贴板。\n\n请回到聊天窗口粘贴发送给我。\n\n本次只读取运行时结构和经过签名检查的 getter，不修改联系人资料。", (unsigned long)lines.count]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)runMessageSendDiagnostics {
+    NSArray<NSString *> *lines = [WXRuntime messageSendDiagnostics];
+    NSString *report = [lines componentsJoinedByString:@"\n"];
+    if (!report.length) report = @"诊断没有返回内容。";
+    UIPasteboard.generalPasteboard.string = report;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"消息接口只读诊断完成"
+        message:[NSString stringWithFormat:@"共 %lu 行，已复制到剪贴板。\n\n请回到聊天窗口粘贴给我。\n\n本次只枚举已加载类的方法签名，不会发送消息、上传文件或读取联系人/聊天内容。", (unsigned long)lines.count]
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
