@@ -36,3 +36,12 @@
 - Fix the PATCH043 installation failure when `getContactHeadImage` is inherited rather than directly declared by `CContact`.
 - Resolve inherited implementations with `class_getInstanceMethod`, validate the exact ABI, and install a subclass-only override with `class_addMethod`; leave the superclass implementation untouched.
 - Include the installation mode in the copied report so direct versus inherited installation is explicit.
+
+
+## PATCH045 CContact avatar pipeline natural-call observer
+- Add an opt-in metadata-only observer for the five avatar-related CContact selectors identified by PATCH042: `m_nsHeadImgUrl`, `m_nsHeadHDImgUrl`, `tryHeadImgUrl:`, `saveUserImage`, and `getImageStatusCode`.
+- Verify each live method's argument count and return/argument ABI before installing a transparent wrapper. Inherited methods receive a CContact-only override; superclass implementations are not modified.
+- Each wrapper calls the original IMP with unchanged arguments and returns the original result unchanged. Records contain method names, receiver runtime class names, and return-type metadata only. Integer return values and object argument values are never recorded.
+- Per-method and total event limits prevent noisy methods from flooding the report. Observation starts only on explicit user action and can be stopped/copied from the contacts operation menu.
+- Existing PATCH044 `getContactHeadImage` observer remains unchanged; PATCH045 adds a separate broader observation action.
+- No getter is called proactively, no URL is read, no image is downloaded, and no contact data is modified.

@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)startContactAvatarNaturalTrace;
 /// Stops the observer and returns a bounded metadata-only report.
 + (NSString *)stopContactAvatarNaturalTraceAndReport;
++ (NSString *)startContactAvatarPipelineTrace;
++ (NSString *)stopContactAvatarPipelineTraceAndReport;
 + (nullable id)serviceNamed:(NSString *)className;
 /// Invokes only object-returning methods whose explicit arguments are objects.
 + (nullable id)invokeObject:(nullable id)target selectorName:(NSString *)selectorName arguments:(NSArray *)arguments;

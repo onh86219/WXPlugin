@@ -303,6 +303,15 @@ static BOOL WXAvatarTraceActive = NO;
 static NSUInteger WXAvatarTraceSuppressed = 0;
 static NSMutableArray<NSString *> *WXAvatarTraceRecords;
 static const NSUInteger WXAvatarTraceMaxRecords = 200;
+static NSMutableDictionary<NSString *, NSValue *> *WXAvatarPipelineOriginals;
+static NSMutableArray<NSString *> *WXAvatarPipelineRecords;
+static NSMutableDictionary<NSString *, NSNumber *> *WXAvatarPipelineCounts;
+static NSMutableArray<NSString *> *WXAvatarPipelineInstallResults;
+static BOOL WXAvatarPipelineActive = NO;
+static NSUInteger WXAvatarPipelineSuppressed = 0;
+static const NSUInteger WXAvatarPipelineMaxRecords = 300;
+static const NSUInteger WXAvatarPipelineMaxPerMethod = 80;
+
 
 static const char *WXAvatarSkipTypeQualifiers(const char *type) {
     if (!type) return "";
@@ -396,6 +405,120 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
     return YES;
 }
 
+
+static IMP WXAvatarPipelineOriginalFor(SEL selector) {
+    NSString *key = NSStringFromSelector(selector);
+    [WXTraceLock lock];
+    NSValue *boxed = WXAvatarPipelineOriginals[key];
+    IMP original = NULL;
+    if (boxed) [boxed getValue:&original];
+    [WXTraceLock unlock];
+    return original;
+}
+static void WXAvatarPipelineRecord(SEL selector, id receiver, NSString *info) {
+    NSString *key = NSStringFromSelector(selector);
+    [WXTraceLock lock];
+    if (WXAvatarPipelineActive) {
+        NSUInteger count = [WXAvatarPipelineCounts[key] unsignedIntegerValue];
+        WXAvatarPipelineCounts[key] = @(count + 1);
+        if (count < WXAvatarPipelineMaxPerMethod && WXAvatarPipelineRecords.count < WXAvatarPipelineMaxRecords) {
+            Class cls = receiver ? object_getClass(receiver) : Nil;
+            const char *raw = cls ? class_getName(cls) : NULL;
+            [WXAvatarPipelineRecords addObject:[NSString stringWithFormat:@"%@ | 接收对象类=%@ | %@",
+                key, raw ? [NSString stringWithUTF8String:raw] : @"unknown", info ?: @"返回信息不可用"]];
+        } else WXAvatarPipelineSuppressed++;
+    }
+    [WXTraceLock unlock];
+}
+static id WXAvatarPipelineObjectNoArgs(id receiver, SEL selector) {
+    IMP original = WXAvatarPipelineOriginalFor(selector);
+    if (!original) return nil;
+    id result = ((id (*)(id, SEL))original)(receiver, selector);
+    Class cls = result ? object_getClass(result) : Nil;
+    const char *raw = cls ? class_getName(cls) : NULL;
+    WXAvatarPipelineRecord(selector, receiver, [NSString stringWithFormat:@"返回对象类型=%@", raw ? [NSString stringWithUTF8String:raw] : @"nil"]);
+    return result;
+}
+static void WXAvatarPipelineVoidNoArgs(id receiver, SEL selector) {
+    IMP original = WXAvatarPipelineOriginalFor(selector);
+    if (!original) return;
+    ((void (*)(id, SEL))original)(receiver, selector);
+    WXAvatarPipelineRecord(selector, receiver, @"返回=void");
+}
+static int WXAvatarPipelineIntNoArgs(id receiver, SEL selector) {
+    IMP original = WXAvatarPipelineOriginalFor(selector);
+    if (!original) return 0;
+    int result = ((int (*)(id, SEL))original)(receiver, selector);
+    WXAvatarPipelineRecord(selector, receiver, @"返回类型=int（不记录数值）");
+    return result;
+}
+static void WXAvatarPipelineVoidObjectArg(id receiver, SEL selector, id argument) {
+    IMP original = WXAvatarPipelineOriginalFor(selector);
+    if (!original) return;
+    ((void (*)(id, SEL, id))original)(receiver, selector, argument);
+    WXAvatarPipelineRecord(selector, receiver, @"返回=void；对象参数未读取");
+}
+
+static BOOL WXAvatarPipelineInstallOne(Class cls, NSString *name, char expectedReturn,
+                                       NSArray<NSString *> *expectedArguments, IMP wrapper) {
+    SEL selector = NSSelectorFromString(name);
+    unsigned int count = 0;
+    Method *directMethods = class_copyMethodList(cls, &count);
+    Method target = NULL;
+    for (unsigned int i = 0; i < count; i++) if (method_getName(directMethods[i]) == selector) { target = directMethods[i]; break; }
+    free(directMethods);
+    BOOL direct = target != NULL;
+    if (!target) target = class_getInstanceMethod(cls, selector);
+    if (!target || method_getNumberOfArguments(target) != expectedArguments.count + 2) return NO;
+    char *returnType = method_copyReturnType(target);
+    BOOL valid = *WXAvatarSkipTypeQualifiers(returnType) == expectedReturn;
+    free(returnType);
+    for (NSUInteger i = 0; valid && i < expectedArguments.count; i++) {
+        char *type = method_copyArgumentType(target, (unsigned int)i + 2);
+        valid = *WXAvatarSkipTypeQualifiers(type) == [expectedArguments[i] UTF8String][0];
+        free(type);
+    }
+    if (!valid) return NO;
+    NSString *key = NSStringFromSelector(selector);
+    [WXTraceLock lock];
+    BOOL exists = WXAvatarPipelineOriginals[key] != nil;
+    [WXTraceLock unlock];
+    if (exists) return YES;
+    IMP original = method_getImplementation(target);
+    if (!original || original == wrapper) return NO;
+    if (direct) {
+        [WXTraceLock lock];
+        WXAvatarPipelineOriginals[key] = [NSValue valueWithBytes:&original objCType:@encode(IMP)];
+        [WXTraceLock unlock];
+        method_setImplementation(target, wrapper);
+    } else {
+        const char *encoding = method_getTypeEncoding(target);
+        if (!encoding || !class_addMethod(cls, selector, wrapper, encoding)) return NO;
+        [WXTraceLock lock];
+        WXAvatarPipelineOriginals[key] = [NSValue valueWithBytes:&original objCType:@encode(IMP)];
+        [WXTraceLock unlock];
+    }
+    return YES;
+}
+static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
+    Class cls = NSClassFromString(@"CContact");
+    if (!cls) return @[@"CContact：未找到类"];
+    NSArray<NSDictionary *> *specs = @[
+        @{@"name":@"m_nsHeadImgUrl", @"ret":@"@", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineObjectNoArgs]},
+        @{@"name":@"m_nsHeadHDImgUrl", @"ret":@"@", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineObjectNoArgs]},
+        @{@"name":@"tryHeadImgUrl:", @"ret":@"v", @"args":@[@"@"], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineVoidObjectArg]},
+        @{@"name":@"saveUserImage", @"ret":@"v", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineVoidNoArgs]},
+        @{@"name":@"getImageStatusCode", @"ret":@"i", @"args":@[], @"wrapper":[NSValue valueWithPointer:(const void *)WXAvatarPipelineIntNoArgs]}
+    ];
+    NSMutableArray<NSString *> *results = [NSMutableArray array];
+    for (NSDictionary *spec in specs) {
+        IMP wrapper = (IMP)[spec[@"wrapper"] pointerValue];
+        BOOL ok = WXAvatarPipelineInstallOne(cls, spec[@"name"], [spec[@"ret"] UTF8String][0], spec[@"args"], wrapper);
+        [results addObject:[NSString stringWithFormat:@"%@：%@", spec[@"name"], ok ? @"观察器已安装/已存在" : @"未安装（方法不存在或 ABI 不匹配）"]];
+    }
+    return results.copy;
+}
+
 @implementation WXRuntime
 + (void)initialize {
     if (self == WXRuntime.class) {
@@ -404,6 +527,10 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
         WXTraceRecords = [NSMutableArray array];
         WXTraceMethodCounts = [NSMutableDictionary dictionary];
         WXAvatarTraceRecords = [NSMutableArray array];
+        WXAvatarPipelineOriginals = [NSMutableDictionary dictionary];
+        WXAvatarPipelineRecords = [NSMutableArray array];
+        WXAvatarPipelineCounts = [NSMutableDictionary dictionary];
+        WXAvatarPipelineInstallResults = [NSMutableArray array];
     }
 }
 
@@ -649,6 +776,52 @@ static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
         [report appendString:@"未观察到 getContactHeadImage 的自然调用。可能是测试路径未触发该方法，也可能原生头像加载走其他接口；不能据此判断头像不存在。\n"];
     }
     [report appendString:@"\n隐私边界：不记录联系人用户名、昵称、备注、头像 URL、参数值、图片内容或对象 description；不主动调用目标 getter，不下载图片，不修改联系人。"];
+    return report;
+}
+
+
++ (NSString *)startContactAvatarPipelineTrace {
+    [WXTraceLock lock];
+    BOOL active = WXAvatarPipelineActive;
+    [WXTraceLock unlock];
+    if (active) return @"头像加载链路观察已经在运行；请继续操作原生通讯录，完成后停止并复制报告。";
+    // Do not hold WXTraceLock here: installation helpers use the same lock.
+    NSArray<NSString *> *results = WXAvatarPipelineInstall();
+    NSUInteger installed = 0;
+    for (NSString *line in results) if ([line containsString:@"观察器已安装/已存在"]) installed++;
+    if (!installed) return [NSString stringWithFormat:@"未能安装任何 PATCH045 观察器。\n%@", [results componentsJoinedByString:@"\n"]];
+    [WXTraceLock lock];
+    [WXAvatarPipelineRecords removeAllObjects];
+    [WXAvatarPipelineCounts removeAllObjects];
+    [WXAvatarPipelineInstallResults removeAllObjects];
+    [WXAvatarPipelineInstallResults addObjectsFromArray:results];
+    WXAvatarPipelineSuppressed = 0;
+    WXAvatarPipelineActive = YES;
+    [WXTraceLock unlock];
+    return [NSString stringWithFormat:@"PATCH045 头像加载链路观察已开启，安装成功 %lu/5 项。\n请关闭插件页面，进入微信原生通讯录上下滚动列表，并打开几位联系人资料页后返回。完成后重新打开插件，选择“停止并复制头像链路报告”。\n仅记录方法名、接收对象类和返回类型；不记录参数值、头像 URL、联系人信息或图片内容。", (unsigned long)installed];
+}
++ (NSString *)stopContactAvatarPipelineTraceAndReport {
+    [WXTraceLock lock];
+    WXAvatarPipelineActive = NO;
+    NSArray<NSString *> *records = [WXAvatarPipelineRecords copy];
+    NSDictionary<NSString *, NSNumber *> *counts = [WXAvatarPipelineCounts copy];
+    NSArray<NSString *> *installResults = [WXAvatarPipelineInstallResults copy];
+    NSUInteger suppressed = WXAvatarPipelineSuppressed;
+    NSUInteger installed = WXAvatarPipelineOriginals.count;
+    [WXTraceLock unlock];
+    NSMutableString *report = [NSMutableString stringWithFormat:
+        @"WXPlugin PATCH045 头像加载链路自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装数：%lu/5\n记录数：%lu\n记录上限：%lu\n单方法记录上限：%lu\n\n",
+        (unsigned long)installed, (unsigned long)records.count, (unsigned long)WXAvatarPipelineMaxRecords, (unsigned long)WXAvatarPipelineMaxPerMethod];
+    [report appendString:@"安装结果：\n"];
+    for (NSString *line in installResults) [report appendFormat:@"%@\n", line];
+    [report appendString:@"\n各方法自然调用次数（不含参数值）：\n"];
+    for (NSString *key in @[@"m_nsHeadImgUrl", @"m_nsHeadHDImgUrl", @"tryHeadImgUrl:", @"saveUserImage", @"getImageStatusCode"])
+        [report appendFormat:@"%@：%lu\n", key, (unsigned long)[counts[key] unsignedIntegerValue]];
+    [report appendString:@"\n事件记录：\n"];
+    for (NSString *line in records) [report appendFormat:@"%@\n", line];
+    if (suppressed) [report appendFormat:@"\n达到频率/总量上限后省略：%lu 次\n", (unsigned long)suppressed];
+    if (!records.count) [report appendString:@"未观察到上述方法的自然调用。这只说明当前测试路径未触发这些接口，不能据此判断头像不存在。\n"];
+    [report appendString:@"\n隐私边界：不读取/记录头像 URL、联系人用户名、昵称、备注、对象参数值、图片内容或对象 description；不主动调用 getter，不下载图片，不修改联系人。"];
     return report;
 }
 

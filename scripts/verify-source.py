@@ -112,6 +112,19 @@ check('PATCH043 avatar observer forwards original result and records metadata on
       '停止并复制头像观察报告' in contacts_ui)
 
 
+check('PATCH045 installs ABI-checked transparent observers for five known CContact avatar selectors',
+      all(x in runtime_source for x in ('m_nsHeadImgUrl', 'm_nsHeadHDImgUrl', 'tryHeadImgUrl:', 'saveUserImage', 'getImageStatusCode',
+                                        'WXAvatarPipelineObjectNoArgs', 'WXAvatarPipelineVoidObjectArg',
+                                        'WXAvatarPipelineVoidNoArgs', 'WXAvatarPipelineIntNoArgs',
+                                        'method_getNumberOfArguments(target) != expectedArguments.count + 2',
+                                        'class_addMethod(cls, selector, wrapper, encoding)',
+                                        'WXAvatarPipelineMaxRecords = 300')) and
+      all(x in runtime_header for x in ('startContactAvatarPipelineTrace', 'stopContactAvatarPipelineTraceAndReport')) and
+      'PATCH045，只读' in (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8'))
+check('PATCH045 does not inspect avatar arguments, URL values, or image contents',
+      '对象参数未读取' in runtime_source and '不读取/记录头像 URL' in runtime_source and
+      'WXAvatarPipelineRecord(selector, receiver' in runtime_source)
+
 tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
 composer_source = (ROOT / 'WXTaskComposerViewController.mm').read_text(encoding='utf-8')

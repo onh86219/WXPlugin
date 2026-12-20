@@ -201,6 +201,8 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"通讯录头像接口诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactAvatarDiagnostics]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像自然调用观察（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarNaturalTrace]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像观察报告" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarNaturalTrace]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像加载链路观察（PATCH045，只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarPipelineTrace]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像链路报告（PATCH045）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarPipelineTrace]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
@@ -223,6 +225,21 @@
     NSString *report = [WXRuntime stopContactAvatarNaturalTraceAndReport];
     UIPasteboard.generalPasteboard.string = report;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"头像观察已停止并复制" message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回 ChatGPT。",(unsigned long)[report componentsSeparatedByString:@"\n"].count] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+
+- (void)startContactAvatarPipelineTrace {
+    NSString *message = [WXRuntime startContactAvatarPipelineTrace];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH045 头像加载链路观察" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)stopContactAvatarPipelineTrace {
+    NSString *report = [WXRuntime stopContactAvatarPipelineTraceAndReport];
+    UIPasteboard.generalPasteboard.string = report;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH045 观察已停止并复制" message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回聊天窗口。",(unsigned long)[report componentsSeparatedByString:@"\n"].count] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
