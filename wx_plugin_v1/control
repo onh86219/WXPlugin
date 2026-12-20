@@ -1,8 +1,8 @@
 Package: com.wxplugin.wechat
 Name: WXPlugin
-Version: 0.44~patch032
+Version: 0.44~patch033
 Architecture: iphoneos-arm64
-Description: WeChat 8.0.81 plugin source candidate. Runtime entry and feature capabilities require device verification.
+Description: WeChat 8.0.81 plugin with guarded native settings entry. Device runtime validation required.
 Section: Tweaks
 Maintainer: WXPlugin Project
 Author: WXPlugin Project
