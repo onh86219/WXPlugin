@@ -26,7 +26,7 @@
     intro.numberOfLines = 0;
     intro.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     intro.textColor = UIColor.secondaryLabelColor;
-    intro.text = @"请使用测试联系人。每次只采集一种类型：选择阶段并开始，在微信聊天中手动发送一条对应内容，再返回停止。仅追踪微信主程序中 ABI 可安全转发的候选实例方法。";
+    intro.text = @"请使用测试联系人。每次只采集一种类型：选择阶段并开始，在微信聊天中手动发送一条对应内容，再返回本页停止。切换到聊天页面不会中断采集；仅追踪微信主程序中 ABI 可安全转发的候选实例方法。";
     [stack addArrangedSubview:intro];
     for (NSArray *item in @[@[@"开始采集文字", @"1"], @[@"开始采集图片", @"2"], @[@"开始采集文件", @"3"]]) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -86,8 +86,13 @@
     [stack addArrangedSubview:self.reportView];
     [self.reportView.heightAnchor constraintGreaterThanOrEqualToConstant:180].active = YES;
 }
-- (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];
-    [WXRuntime stopMessageSendTrace];
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    NSString *report = [WXRuntime messageSendTraceReport];
+    self.reportView.text = report;
+    self.statusLabel.text = [report containsString:@"状态：采集中"]
+        ? @"正在采集。请在测试聊天中完成发送，再返回本页点击“停止采集”。"
+        : @"当前未采集。";
 }
 @end
