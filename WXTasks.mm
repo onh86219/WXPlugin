@@ -360,8 +360,13 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         NSDictionary *attributes = [[NSFileManager defaultManager]
             attributesOfItemAtPath:self.storagePath error:&attributesError];
         if (!attributes) {
+            // Foundation may report a missing path from attributesOfItemAtPath:
+            // as either NSFileNoSuchFileError or NSFileReadNoSuchFileError.
+            // Treat both explicit Cocoa "not found" codes as a fresh store;
+            // permission and other I/O failures must still block writes.
             BOOL definitelyMissing = [attributesError.domain isEqualToString:NSCocoaErrorDomain] &&
-                                      attributesError.code == NSFileNoSuchFileError;
+                (attributesError.code == NSFileNoSuchFileError ||
+                 attributesError.code == NSFileReadNoSuchFileError);
             if (definitelyMissing) return @[];
             if (error) *error = attributesError ?: [NSError errorWithDomain:@"WXTaskStore" code:30
                 userInfo:@{NSLocalizedDescriptionKey:@"Task archive path could not be inspected; original data was preserved."}];
