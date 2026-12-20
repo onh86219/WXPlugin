@@ -472,7 +472,7 @@ static NSString *WXMONormalizedIdentifier(id value) {
     if (!record.revisions.count) [history appendString:@"无"];
     for (WXMessageOverrideRevision *revision in record.revisions) [history appendFormat:@"\n%@：%@", [NSDateFormatter localizedStringFromDate:revision.editedAt dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle], revision.text];
     UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"覆盖记录" message:history preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [menu addAction:[UIAlertAction actionWithTitle:@"编辑显示文本" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIAlertController *editor = [UIAlertController alertControllerWithTitle:@"编辑覆盖文本" message:@"原文快照保持不变；本次修改会追加修订历史。" preferredStyle:UIAlertControllerStyleAlert];
         [editor addTextFieldWithConfigurationHandler:^(UITextField *field) { field.text = record.overrideText; }];
