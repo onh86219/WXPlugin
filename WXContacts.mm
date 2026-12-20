@@ -117,6 +117,99 @@
     return lines.copy;
 }
 
++ (void)appendContactObjectStructure:(id)contact toLines:(NSMutableArray<NSString *> *)lines {
+    if (!contact) return;
+    Class cls = object_getClass(contact);
+    NSUInteger propertyTotal = 0, ivarTotal = 0, methodTotal = 0;
+    NSMutableSet<NSString *> *invoked = [NSMutableSet set];
+    NSArray<NSString *> *exactGetters = @[
+        @"userName", @"nickname", @"remark", @"alias", @"displayName",
+        @"getUserName", @"getNickName", @"getNickname", @"getRemark",
+        @"getAlias", @"getDisplayName", @"getContactDisplayName",
+        @"getContactNickName", @"getContactRemark", @"getContactAlias",
+        @"m_nsNickName", @"m_nsRemark", @"m_nsUsrName"
+    ];
+
+    [lines addObject:[NSString stringWithFormat:@"样本联系人运行时类：%@", NSStringFromClass([contact class])]];
+    for (Class current = cls; current && current != NSObject.class; current = class_getSuperclass(current)) {
+        NSString *className = NSStringFromClass(current) ?: @"<unknown>";
+        [lines addObject:[NSString stringWithFormat:@"结构层：%@", className]];
+
+        unsigned int propertyCount = 0;
+        objc_property_t *properties = class_copyPropertyList(current, &propertyCount);
+        for (unsigned int i = 0; i < propertyCount && propertyTotal < 80; i++, propertyTotal++) {
+            const char *rawName = property_getName(properties[i]);
+            const char *rawAttrs = property_getAttributes(properties[i]);
+            NSString *name = rawName ? [NSString stringWithUTF8String:rawName] : @"?";
+            NSString *attrs = rawAttrs ? [NSString stringWithUTF8String:rawAttrs] : @"?";
+            [lines addObject:[NSString stringWithFormat:@"  属性 %@ | %@", name, attrs]];
+        }
+        free(properties);
+
+        unsigned int ivarCount = 0;
+        Ivar *ivars = class_copyIvarList(current, &ivarCount);
+        for (unsigned int i = 0; i < ivarCount && ivarTotal < 100; i++, ivarTotal++) {
+            const char *rawName = ivar_getName(ivars[i]);
+            const char *rawType = ivar_getTypeEncoding(ivars[i]);
+            NSString *name = rawName ? [NSString stringWithUTF8String:rawName] : @"?";
+            NSString *type = rawType ? [NSString stringWithUTF8String:rawType] : @"?";
+            [lines addObject:[NSString stringWithFormat:@"  成员变量 %@ | %@", name, type]];
+        }
+        free(ivars);
+
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(current, &methodCount);
+        for (unsigned int i = 0; i < methodCount && methodTotal < 160; i++) {
+            SEL selector = method_getName(methods[i]);
+            NSString *name = NSStringFromSelector(selector);
+            NSString *lower = name.lowercaseString;
+            BOOL relevant = NO;
+            for (NSString *key in @[@"username", @"nickname", @"remark", @"alias", @"displayname", @"usrname", @"nsnickname", @"nsremark"]) {
+                if ([lower containsString:key]) { relevant = YES; break; }
+            }
+            if (!relevant) continue;
+            methodTotal++;
+
+            NSMethodSignature *signature = [contact methodSignatureForSelector:selector];
+            if (!signature) {
+                [lines addObject:[NSString stringWithFormat:@"  候选方法 %@ | 无法取得签名", name]];
+                continue;
+            }
+            const char *returnType = signature.methodReturnType;
+            while (returnType && strchr("rnNoORV", *returnType)) returnType++;
+            NSString *returnEncoding = signature.methodReturnType ? [NSString stringWithUTF8String:signature.methodReturnType] : @"?";
+            [lines addObject:[NSString stringWithFormat:@"  候选方法 %@ | 参数数=%lu | 返回=%@", name, (unsigned long)(signature.numberOfArguments - 2), returnEncoding]];
+
+            BOOL getterLike = [name hasPrefix:@"get"] || [exactGetters containsObject:name];
+            if (!getterLike || signature.numberOfArguments != 2 || !returnType || *returnType != '@' || [invoked containsObject:name]) continue;
+            [invoked addObject:name];
+            @try {
+                NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+                invocation.target = contact;
+                invocation.selector = selector;
+                [invocation invoke];
+                __unsafe_unretained id value = nil;
+                [invocation getReturnValue:&value];
+                if (!value || value == NSNull.null) {
+                    [lines addObject:[NSString stringWithFormat:@"    只读探测结果：%@ = nil", name]];
+                } else if ([value isKindOfClass:NSString.class]) {
+                    NSString *textValue = [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                    [lines addObject:[NSString stringWithFormat:@"    只读探测结果：%@ = NSString，长度=%lu，非空=%@", name, (unsigned long)textValue.length, textValue.length ? @"是" : @"否"]];
+                } else {
+                    [lines addObject:[NSString stringWithFormat:@"    只读探测结果：%@ = %@", name, NSStringFromClass([value class])]];
+                }
+            } @catch (NSException *exception) {
+                [lines addObject:[NSString stringWithFormat:@"    只读探测结果：%@ 调用异常（%@）", name, exception.name ?: @"unknown"]];
+            }
+        }
+        free(methods);
+    }
+    if (propertyTotal >= 80) [lines addObject:@"属性列表达到 80 项上限，后续已截断。"];
+    if (ivarTotal >= 100) [lines addObject:@"成员变量列表达到 100 项上限，后续已截断。"];
+    if (methodTotal >= 160) [lines addObject:@"候选方法达到 160 项上限，后续已截断。"];
+    if (invoked.count == 0) [lines addObject:@"没有找到符合安全签名条件的候选零参数对象 getter；未尝试读取成员变量。"];
+}
+
 + (NSArray<NSString *> *)contactRuntimeDiagnostics {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     id mgr = [WXRuntime serviceNamed:@"CContactMgr"];
@@ -174,28 +267,12 @@
         if (!contact) {
             [lines addObject:@"样本用户名可取得，但 getContactByNameFromCache: 返回 nil。"];
         } else {
-            Class cls = [contact class];
-            [lines addObject:[NSString stringWithFormat:@"样本联系人对象类型：%@", NSStringFromClass(cls)]];
-            unsigned int count = 0;
-            Method *methods = class_copyMethodList(cls, &count);
-            NSMutableArray<NSString *> *matches = [NSMutableArray array];
-            for (unsigned int i = 0; i < count; i++) {
-                SEL sel = method_getName(methods[i]);
-                NSString *name = NSStringFromSelector(sel);
-                NSString *lower = name.lowercaseString;
-                if ([lower containsString:@"username"] || [lower containsString:@"nickname"] ||
-                    [lower containsString:@"remark"] || [lower containsString:@"alias"] ||
-                    [lower containsString:@"displayname"]) {
-                    NSMethodSignature *sig = [contact methodSignatureForSelector:sel];
-                    if (sig) [matches addObject:[NSString stringWithFormat:@"%@ (args=%lu, return=%s)", name, (unsigned long)(sig.numberOfArguments - 2), sig.methodReturnType ?: "?"]];
-                }
-            }
-            free(methods);
-            [lines addObject:matches.count ? [NSString stringWithFormat:@"联系人相关 getter（仅列出，不调用）：%@", [matches componentsJoinedByString:@"；"]] : @"样本联系人类中未发现名称明显对应用户名/昵称/备注/别名的实例方法。"];
+            [self appendContactObjectStructure:contact toLines:lines];
         }
     } else {
         [lines addObject:@"没有可用于查询样本联系人的字符串用户名；跳过对象检查。"];
     }
+    [lines insertObject:@"PATCH034 只读诊断：不输出联系人用户名或字段实际内容；仅记录结构、类型、签名和字符串长度。不会读取/修改成员变量值，不调用写入接口。" atIndex:0];
     return lines.copy;
 }
 
