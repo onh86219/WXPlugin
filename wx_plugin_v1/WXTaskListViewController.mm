@@ -71,7 +71,7 @@
     WXTaskPlan *task = self.tasks[indexPath.row];
     NSString *fireDateText = task.plannedFireDate ? [self.dateFormatter stringFromDate:task.plannedFireDate] : @"尚未排期";
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"任务操作" message:[NSString stringWithFormat:@"%@\n%@\n\n此页面只管理本地任务，不会自动发送消息。", [self stateText:task.state], fireDateText] preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     if (task.state == WXTaskStateScheduled) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"暂停" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf changeTask:task toState:WXTaskStatePaused]; }]];
     } else if (task.state == WXTaskStatePaused) {
@@ -85,7 +85,7 @@
     if (task.state == WXTaskStateDraft || task.state == WXTaskStateScheduled || task.state == WXTaskStatePaused || task.state == WXTaskStateReadyForReview || task.state == WXTaskStateFailed) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"取消任务" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) { [weakSelf changeTask:task toState:WXTaskStateCancelled]; }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
         sheet.popoverPresentationController.sourceView = self.view;
         sheet.popoverPresentationController.sourceRect = [self.tableView rectForRowAtIndexPath:indexPath];
@@ -111,7 +111,7 @@
 }
 - (void)showError:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"操作未完成" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 @end
