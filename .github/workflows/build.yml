@@ -41,7 +41,7 @@ jobs:
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
           mkdir -p build-output
           cp packages/*.deb build-output/
-          find .theos -type f -name 'WXPlugin.dylib' -exec cp {} build-output/WXPlugin.dylib \\;
+          find .theos -type f -name 'WXPlugin.dylib' -exec cp {} build-output/WXPlugin.dylib ';'
           test -s build-output/WXPlugin.dylib
           file build-output/WXPlugin.dylib
           lipo -info build-output/WXPlugin.dylib
