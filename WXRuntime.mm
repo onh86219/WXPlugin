@@ -26,6 +26,7 @@ static BOOL WXMethodReturnsObjectWithArgumentTypes(id target, SEL selector, NSAr
 
 static NSMutableDictionary<NSString *, NSValue *> *WXTraceOriginals;
 static NSMutableArray<NSString *> *WXTraceRecords;
+static NSMutableDictionary<NSString *, NSNumber *> *WXTraceMethodCounts;
 static NSLock *WXTraceLock;
 static NSUInteger WXTraceSequence = 0;
 static NSUInteger WXTraceHookCount = 0;
@@ -33,6 +34,8 @@ static NSInteger WXTraceStage = 0;
 static BOOL WXTraceInstallAttempted = NO;
 static const NSUInteger WXTraceMaxHooks = 220;
 static const NSUInteger WXTraceMaxRecords = 500;
+static const NSUInteger WXTraceMaxRecordsPerMethod = 12;
+static NSUInteger WXTraceSuppressedRecords = 0;
 
 static NSString *WXTraceKey(Class cls, SEL selector) {
     return [NSString stringWithFormat:@"%p:%p", cls, selector];
@@ -66,11 +69,20 @@ static void WXTraceRecord(id receiver, SEL selector, NSArray *arguments, NSStrin
     NSMutableArray *types = [NSMutableArray arrayWithCapacity:arguments.count];
     for (id value in arguments) [types addObject:WXTraceObjectType(value)];
     NSString *stageName = stage == 1 ? @"文字" : (stage == 2 ? @"图片" : @"文件");
+    NSString *methodKey = [NSString stringWithFormat:@"%ld|%p|%p", (long)stage, cls, selector];
     [WXTraceLock lock];
     if (WXTraceStage != stage || WXTraceRecords.count >= WXTraceMaxRecords) {
+        if (WXTraceRecords.count >= WXTraceMaxRecords) WXTraceSuppressedRecords++;
         [WXTraceLock unlock];
         return;
     }
+    NSUInteger methodCount = [WXTraceMethodCounts[methodKey] unsignedIntegerValue];
+    if (methodCount >= WXTraceMaxRecordsPerMethod) {
+        WXTraceSuppressedRecords++;
+        [WXTraceLock unlock];
+        return;
+    }
+    WXTraceMethodCounts[methodKey] = @(methodCount + 1);
     NSUInteger sequence = ++WXTraceSequence;
     NSString *line = [NSString stringWithFormat:@"%04lu | %@ | %@ | %@ | 参数对象类型=[%@] | 返回=%@",
         (unsigned long)sequence, stageName,
@@ -80,7 +92,6 @@ static void WXTraceRecord(id receiver, SEL selector, NSArray *arguments, NSStrin
     [WXTraceRecords addObject:line];
     [WXTraceLock unlock];
 }
-
 #define WX_TRACE_ORIGINAL() IMP original = WXTraceOriginalFor(self, _cmd)
 #define WX_TRACE_FALLBACK(RET) do { if (!original) return RET; } while (0)
 
@@ -160,10 +171,37 @@ static BOOL WXTraceClassBelongsToWeChat(Class cls) {
     return [imagePath hasPrefix:[bundlePath stringByAppendingString:@"/"]];
 }
 
-static BOOL WXTraceContainsTerm(NSString *value, NSArray<NSString *> *terms) {
-    NSString *lower = value.lowercaseString;
-    for (NSString *term in terms) if ([lower containsString:term]) return YES;
-    return NO;
+static NSInteger WXTraceClassPriority(NSString *className) {
+    NSString *lower = className.lowercaseString;
+    if ([lower containsString:@"lsm"] || [lower containsString:@"storage"] ||
+        [lower containsString:@"database"] || [lower containsString:@"sqlite"] ||
+        [lower containsString:@"cache"]) return 0;
+    if ([lower containsString:@"message"]) return 100;
+    if ([lower containsString:@"chat"]) return 90;
+    if ([lower containsString:@"send"]) return 85;
+    if ([lower containsString:@"conversation"]) return 80;
+    if ([lower containsString:@"session"]) return 70;
+    if ([lower containsString:@"msg"]) return 60;
+    if ([lower containsString:@"media"]) return 50;
+    return 0;
+}
+
+static NSInteger WXTraceMethodPriority(NSString *methodName, BOOL allowMediaMethods) {
+    NSString *lower = methodName.lowercaseString;
+    if ([lower containsString:@"tryload"] || [lower containsString:@"loadfrom"] ||
+        [lower containsString:@"read"] || [lower containsString:@"compact"] ||
+        [lower containsString:@"cache"] || [lower containsString:@"cleanup"] ||
+        [lower containsString:@"remove"] || [lower containsString:@"delete"]) return 0;
+    if ([lower containsString:@"send"]) return 100;
+    if ([lower containsString:@"addmsg"]) return 95;
+    if ([lower containsString:@"message"]) return 90;
+    if ([lower containsString:@"forward"]) return 80;
+    if ([lower containsString:@"enqueue"]) return 70;
+    if ([lower containsString:@"transfer"]) return 60;
+    if (allowMediaMethods && [lower containsString:@"upload"]) return 50;
+    if (allowMediaMethods && [lower containsString:@"attach"]) return 40;
+    if (allowMediaMethods && [lower containsString:@"file"]) return 30;
+    return 0;
 }
 
 static NSUInteger WXTraceInstallSafeHooks(void) {
@@ -174,24 +212,64 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     Class *classes = (Class *)calloc((size_t)capacity, sizeof(Class));
     if (!classes) return 0;
     int actual = objc_getClassList(classes, capacity);
-    NSArray *classTerms = @[@"message", @"msg", @"chat", @"send", @"media", @"file", @"upload", @"attachment", @"session", @"conversation"];
-    NSArray *methodTerms = @[@"send", @"addmsg", @"message", @"upload", @"attach", @"file", @"forward", @"enqueue", @"transfer"];
-    for (int i = 0; i < MIN(actual, capacity) && WXTraceHookCount < WXTraceMaxHooks; i++) {
+
+    // Rank candidate classes first so low-level storage classes cannot consume
+    // the fixed hook budget before message/chat classes are examined.
+    NSMutableArray<NSDictionary *> *classCandidates = [NSMutableArray array];
+    for (int i = 0; i < MIN(actual, capacity); i++) {
         Class cls = classes[i];
         if (!WXTraceClassBelongsToWeChat(cls)) continue;
         const char *rawName = class_getName(cls);
-        if (!rawName || !WXTraceContainsTerm([NSString stringWithUTF8String:rawName], classTerms)) continue;
+        if (!rawName) continue;
+        NSString *className = [NSString stringWithUTF8String:rawName];
+        NSInteger priority = WXTraceClassPriority(className);
+        if (priority == 0) continue;
+        [classCandidates addObject:@{@"class": [NSValue valueWithPointer:(const void *)cls],
+                                     @"name": className,
+                                     @"priority": @(priority)}];
+    }
+    [classCandidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"priority"] compare:a[@"priority"]];
+    }];
+
+    for (NSDictionary *candidate in classCandidates) {
+        if (WXTraceHookCount >= WXTraceMaxHooks) break;
+        Class cls = (Class)[candidate[@"class"] pointerValue];
+        NSString *className = candidate[@"name"];
+        BOOL allowMediaMethods = [className.lowercaseString containsString:@"message"] ||
+                                 [className.lowercaseString containsString:@"chat"] ||
+                                 [className.lowercaseString containsString:@"conversation"] ||
+                                 [className.lowercaseString containsString:@"session"] ||
+                                 [className.lowercaseString containsString:@"send"] ||
+                                 [className.lowercaseString containsString:@"media"];
         unsigned int count = 0;
         Method *methods = class_copyMethodList(cls, &count);
-        for (unsigned int j = 0; j < count && WXTraceHookCount < WXTraceMaxHooks; j++) {
+        NSMutableArray<NSDictionary *> *methodCandidates = [NSMutableArray array];
+        for (unsigned int j = 0; j < count; j++) {
             Method method = methods[j];
             SEL selector = method_getName(method);
             const char *rawSelector = sel_getName(selector);
-            if (!rawSelector || !WXTraceContainsTerm([NSString stringWithUTF8String:rawSelector], methodTerms)) continue;
+            if (!rawSelector) continue;
+            NSString *selectorName = [NSString stringWithUTF8String:rawSelector];
+            NSInteger priority = WXTraceMethodPriority(selectorName, allowMediaMethods);
+            if (priority == 0) continue;
+            [methodCandidates addObject:@{@"method": [NSValue valueWithPointer:(const void *)method],
+                                          @"priority": @(priority)}];
+        }
+        [methodCandidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            return [b[@"priority"] compare:a[@"priority"]];
+        }];
+
+        for (NSDictionary *methodCandidate in methodCandidates) {
+            if (WXTraceHookCount >= WXTraceMaxHooks) break;
+            Method method = (Method)[methodCandidate[@"method"] pointerValue];
+            SEL selector = method_getName(method);
             unsigned int argc = method_getNumberOfArguments(method);
             if (argc < 2 || argc > 5) continue;
             BOOL argsOK = YES;
-            for (unsigned int k = 2; k < argc; k++) if (!WXTraceIsPlainObjectArgument(method, k)) { argsOK = NO; break; }
+            for (unsigned int k = 2; k < argc; k++) {
+                if (!WXTraceIsPlainObjectArgument(method, k)) { argsOK = NO; break; }
+            }
             if (!argsOK) continue;
             char *returnType = method_copyReturnType(method);
             const char *normalizedReturn = WXSkipTypeQualifiers(returnType);
@@ -203,6 +281,10 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
             if (!original) continue;
             NSString *key = WXTraceKey(cls, selector);
             [WXTraceLock lock];
+            if (WXTraceOriginals[key]) {
+                [WXTraceLock unlock];
+                continue;
+            }
             WXTraceOriginals[key] = [NSValue valueWithBytes:&original objCType:@encode(IMP)];
             [WXTraceLock unlock];
             method_setImplementation(method, wrapper);
@@ -213,13 +295,13 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     free(classes);
     return WXTraceHookCount;
 }
-
 @implementation WXRuntime
 + (void)initialize {
     if (self == WXRuntime.class) {
         WXTraceLock = [NSLock new];
         WXTraceOriginals = [NSMutableDictionary dictionary];
         WXTraceRecords = [NSMutableArray array];
+        WXTraceMethodCounts = [NSMutableDictionary dictionary];
     }
 }
 
@@ -334,14 +416,15 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     NSArray *records = [WXTraceRecords copy];
     NSUInteger hooks = WXTraceHookCount;
     BOOL attempted = WXTraceInstallAttempted;
-    NSUInteger dropped = WXTraceSequence > records.count ? WXTraceSequence - records.count : 0;
+    NSUInteger suppressed = WXTraceSuppressedRecords;
     [WXTraceLock unlock];
     NSMutableString *report = [NSMutableString stringWithFormat:@"WXPlugin PATCH038 动态发送调用诊断\n状态：%@\n安全 Hook 数：%lu\n记录数：%lu\n记录上限：%lu\n\n",
         (__atomic_load_n(&WXTraceStage, __ATOMIC_RELAXED) == 0 ? @"已停止（wrapper 仍转发原实现，不再采集；重启微信可彻底清理）" : @"采集中"),
         (unsigned long)hooks, (unsigned long)records.count, (unsigned long)WXTraceMaxRecords];
     if (!attempted) [report appendString:@"尚未安装探针。\n"];
     for (NSString *line in records) [report appendFormat:@"%@\n", line];
-    if (dropped) [report appendFormat:@"\n因记录上限未保存的事件：%lu\n", (unsigned long)dropped];
+    if (suppressed) [report appendFormat:@"\n因单方法频率限制或总记录上限而省略的事件：%lu\n", (unsigned long)suppressed];
+    [report appendFormat:@"同一方法每个阶段最多记录：%lu 次\n", (unsigned long)WXTraceMaxRecordsPerMethod];
     [report appendString:@"\n隐私说明：不记录聊天正文、联系人资料、媒体内容、真实路径、URL 或对象 description。"];
     return report;
 }

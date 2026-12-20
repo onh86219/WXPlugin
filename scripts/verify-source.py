@@ -75,6 +75,8 @@ check('PATCH038 trace controller is included in build', 'WXSendTraceViewControll
 check('PATCH038 exposes start/stop/report controls', all(x in trace_source for x in ('开始采集文字', '开始采集图片', '开始采集文件', '停止采集', '复制诊断报告')))
 check('PATCH038 runtime has bounded typed wrappers', all(x in runtime_source for x in ('WXTraceObj3', 'WXTraceVoid3', 'WXTraceMaxHooks', 'WXTraceMaxRecords', 'method_setImplementation')))
 check('PATCH038 filters classes to WeChat app image and metadata-only recording', 'WXTraceClassBelongsToWeChat' in runtime_source and 'WXTraceObjectType' in runtime_source and 'description]' not in runtime_source)
+check('PATCH038 prioritizes message/send classes over storage classes', 'WXTraceClassPriority' in runtime_source and 'WXTraceMethodPriority' in runtime_source and 'sortUsingComparator' in runtime_source and 'storage' in runtime_source.lower() and 'lsm' in runtime_source.lower())
+check('PATCH038 prevents one hot method from filling the report', 'WXTraceMaxRecordsPerMethod' in runtime_source and 'WXTraceMethodCounts' in runtime_source and 'WXTraceSuppressedRecords' in runtime_source)
 
 print('WXPlugin static source verification')
 print('-----------------------------------')
