@@ -1,5 +1,10 @@
 # V0.44 Candidate — Mixed-message task composition and persistence
 
+## PATCH041 task-management additions
+- Require a user-defined task name (1–60 characters); old archives receive a safe legacy label.
+- Allow scheduled and paused tasks to be edited without changing their identity or losing occurrence history.
+- Add immediate trailing swipe-to-delete and a task action-sheet delete command.
+
 ## Changes
 - Add secure-coded ordered message items for text, image, and file content.
 - Preserve old tasks.archive compatibility: archives without messageItems decode to an empty list.

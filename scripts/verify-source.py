@@ -87,6 +87,18 @@ tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
 composer_source = (ROOT / 'WXTaskComposerViewController.mm').read_text(encoding='utf-8')
 list_source = (ROOT / 'WXTaskListViewController.mm').read_text(encoding='utf-8')
+check('PATCH041 adds required task names with backward-compatible archive fallback',
+      'taskName' in tasks_header and 'forKey:@"taskName"' in tasks_source and
+      '历史任务（请编辑名称）' in tasks_source and 'Task name is required' in tasks_source and
+      'taskNameField' in composer_source and '1–60个字符' in composer_source)
+check('PATCH041 supports editing scheduled/paused tasks while preserving task identity and revision',
+      'initWithTaskStore:(WXTaskStore *)store editingTask:(WXTaskPlan *)task' in composer_source and
+      'WXTaskPlan *task=self.editingTask ? [self.editingTask copy] : [WXTaskPlan new]' in composer_source and
+      'task.state=WXTaskStateScheduled; task.enabled=YES' in composer_source and
+      'initWithTaskStore:self.store editingTask:task' in list_source)
+check('PATCH041 supports immediate swipe-to-delete and explicit delete action',
+      'trailingSwipeActionsConfigurationForRowAtIndexPath' in list_source and
+      'deleteTaskWithIdentifier:task.identifier' in list_source and 'title:@"删除"' in list_source)
 check('PATCH040 defines secure ordered text/image/file message items',
       all(x in tasks_header for x in ('WXTaskMessageItemTypeText', 'WXTaskMessageItemTypeImage', 'WXTaskMessageItemTypeFile', 'messageItems')) and
       all(x in tasks_source for x in ('@implementation WXTaskMessageItem', 'forKey:@"messageItems"', 'WXTaskMessageItem.class')))

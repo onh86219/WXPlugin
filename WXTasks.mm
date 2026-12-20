@@ -85,6 +85,7 @@
 - (instancetype)init {
     if ((self = [super init])) {
         _identifier = NSUUID.UUID.UUIDString;
+        _taskName = @"";
         _userNames = @[];
         _weekdays = @[];
         _plannedFireDate = nil;
@@ -133,6 +134,7 @@
 - (id)copyWithZone:(NSZone *)zone {
     WXTaskPlan *copy = [[[self class] allocWithZone:zone] init];
     copy.identifier = [self.identifier copy];
+    copy.taskName = [self.taskName copy] ?: @"";
     copy.userNames = [self.userNames copy] ?: @[];
     NSMutableArray<WXTaskMessageItem *> *messageCopies = [NSMutableArray arrayWithCapacity:self.messageItems.count];
     for (WXTaskMessageItem *item in self.messageItems) [messageCopies addObject:[item copy]];
@@ -159,6 +161,7 @@
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
     [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeObject:self.taskName forKey:@"taskName"];
     [coder encodeObject:self.userNames forKey:@"users"];
     [coder encodeObject:self.messageItems ?: @[] forKey:@"messageItems"];
     [coder encodeObject:self.plannedFireDate forKey:@"fireDate"];
@@ -181,6 +184,7 @@
 - (instancetype)initWithCoder:(NSCoder *)coder {
     if ((self = [self init])) {
         _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"];
+        _taskName = [coder decodeObjectOfClass:NSString.class forKey:@"taskName"] ?: @"历史任务（请编辑名称）";
         _userNames = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, NSString.class, nil] forKey:@"users"];
         NSSet *messageClasses = [NSSet setWithObjects:NSArray.class, WXTaskMessageItem.class, NSString.class, NSNumber.class, nil];
         NSArray *decodedMessageItems = [coder decodeObjectOfClasses:messageClasses forKey:@"messageItems"];
@@ -223,6 +227,10 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         return WXTaskFail(error, 10, @"Task record has an unsupported type; original data was preserved.");
     if (![task.identifier isKindOfClass:NSString.class] || task.identifier.length == 0)
         return WXTaskFail(error, 11, @"Task identifier is missing or invalid; original data was preserved.");
+    if (![task.taskName isKindOfClass:NSString.class] ||
+        [[task.taskName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] length] == 0 ||
+        task.taskName.length > 60)
+        return WXTaskFail(error, 60, @"Task name is required and must contain 1–60 characters; original data was preserved.");
     if (![task.userNames isKindOfClass:NSArray.class] || task.userNames.count > 500)
         return WXTaskFail(error, 12, @"Task recipient list is invalid or exceeds 500 entries; original data was preserved.");
     NSMutableSet<NSString *> *names = [NSMutableSet set];

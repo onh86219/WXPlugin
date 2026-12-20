@@ -60,14 +60,14 @@
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuse];
     WXTaskPlan *task = self.tasks[indexPath.row];
     NSString *fireDateText = task.plannedFireDate ? [self.dateFormatter stringFromDate:task.plannedFireDate] : @"尚未排期";
-    cell.textLabel.text = [NSString stringWithFormat:@"%@ · %@", [self stateText:task.state], fireDateText];
+    cell.textLabel.text = task.taskName.length ? task.taskName : @"历史任务（请编辑名称）";
     NSUInteger textCount=0, imageCount=0, fileCount=0;
     for (WXTaskMessageItem *item in task.messageItems) {
         if (item.type==WXTaskMessageItemTypeText) textCount++;
         else if (item.type==WXTaskMessageItemTypeImage) imageCount++;
         else if (item.type==WXTaskMessageItemTypeFile) fileCount++;
     }
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu 位联系人 · 内容 %lu 项（文字%lu/图片%lu/文件%lu） · 本地记录 %lu 次 · %@",
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@\n%lu 位联系人 · 内容 %lu 项（文字%lu/图片%lu/文件%lu） · 本地记录 %lu 次 · %@", [self stateText:task.state], fireDateText,
         (unsigned long)task.userNames.count, (unsigned long)task.messageItems.count,
         (unsigned long)textCount, (unsigned long)imageCount, (unsigned long)fileCount,
         (unsigned long)task.occurrences.count, task.lastError ?: @"仅本地排期，不代表消息已发送"];
@@ -81,6 +81,9 @@
     NSString *fireDateText = task.plannedFireDate ? [self.dateFormatter stringFromDate:task.plannedFireDate] : @"尚未排期";
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"任务操作" message:[NSString stringWithFormat:@"%@\n%@\n\n此页面只管理本地任务，不会自动发送消息。", [self stateText:task.state], fireDateText] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak __typeof__(self) weakSelf = self;
+    if (task.state == WXTaskStateScheduled || task.state == WXTaskStatePaused) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"修改任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf editTask:task]; }]];
+    }
     if (task.state == WXTaskStateScheduled) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"暂停" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf changeTask:task toState:WXTaskStatePaused]; }]];
     } else if (task.state == WXTaskStatePaused) {
@@ -94,12 +97,50 @@
     if (task.state == WXTaskStateDraft || task.state == WXTaskStateScheduled || task.state == WXTaskStatePaused || task.state == WXTaskStateReadyForReview || task.state == WXTaskStateFailed) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"取消任务" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) { [weakSelf changeTask:task toState:WXTaskStateCancelled]; }]];
     }
+    if (task.state != WXTaskStateRunning && task.state != WXTaskStateReadyForReview) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"删除任务" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) { [weakSelf deleteTask:task atIndexPath:indexPath]; }]];
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
         sheet.popoverPresentationController.sourceView = self.view;
         sheet.popoverPresentationController.sourceRect = [self.tableView rectForRowAtIndexPath:indexPath];
     }
     [self presentViewController:sheet animated:YES completion:nil];
+}
+- (void)editTask:(WXTaskPlan *)task {
+    if (!task || (task.state!=WXTaskStateScheduled && task.state!=WXTaskStatePaused)) return;
+    WXTaskComposerViewController *composer=[[WXTaskComposerViewController alloc] initWithTaskStore:self.store editingTask:task];
+    [self.navigationController pushViewController:composer animated:YES];
+}
+- (void)deleteTask:(WXTaskPlan *)task atIndexPath:(NSIndexPath *)indexPath {
+    NSError *error=nil;
+    if (![self.store deleteTaskWithIdentifier:task.identifier error:&error]) {
+        [self showError:error.localizedDescription ?: @"删除失败，任务数据未更改。"];
+        return;
+    }
+    NSMutableArray *updated=[self.tasks mutableCopy];
+    if (indexPath.row<updated.count) [updated removeObjectAtIndex:indexPath.row];
+    self.tasks=[updated copy];
+    [self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+}
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    (void)tableView;
+    WXTaskPlan *task=self.tasks[indexPath.row];
+    __weak typeof(self) weakSelf=self;
+    UIContextualAction *deleteAction=[UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"删除" handler:^(__kindof UIContextualAction *action, UIView *sourceView, void (^completionHandler)(BOOL)) {
+        (void)action; (void)sourceView;
+        NSError *error=nil;
+        if (![weakSelf.store deleteTaskWithIdentifier:task.identifier error:&error]) {
+            [weakSelf showError:error.localizedDescription ?: @"删除失败，任务数据未更改。"];
+            completionHandler(NO);
+            return;
+        }
+        NSMutableArray *updated=[weakSelf.tasks mutableCopy];
+        if (indexPath.row<updated.count) [updated removeObjectAtIndex:indexPath.row];
+        weakSelf.tasks=[updated copy];
+        completionHandler(YES);
+    }];
+    return [UISwipeActionsConfiguration configurationWithActions:@[deleteAction]];
 }
 - (void)completeLocalOccurrence:(WXTaskPlan *)task {
     NSError *error = nil;

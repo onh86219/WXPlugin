@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, WXTaskMessageItemType) {
 
 @interface WXTaskPlan : NSObject <NSSecureCoding, NSCopying>
 @property(nonatomic, copy) NSString *identifier;
+@property(nonatomic, copy) NSString *taskName;
 @property(nonatomic, copy) NSArray<NSString *> *userNames;
 @property(nonatomic, copy, nullable) NSDate *plannedFireDate;
 @property(nonatomic, copy, nullable) NSDate *baseFireDate;

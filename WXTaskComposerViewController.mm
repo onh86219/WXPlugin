@@ -1,7 +1,6 @@
 #import "WXTaskComposerViewController.h"
 #import "WXBatchPlan.h"
 #import <PhotosUI/PhotosUI.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <math.h>
 
 @interface WXTaskTextEditorViewController : UIViewController
@@ -53,7 +52,10 @@
 
 @interface WXTaskComposerViewController () <PHPickerViewControllerDelegate, UIDocumentPickerDelegate>
 @property(nonatomic,strong) WXTaskStore *store;
+- (instancetype)initWithTaskStore:(WXTaskStore *)store editingTask:(WXTaskPlan *)task initialUserNames:(NSArray<NSString *> *)userNames;
 @property(nonatomic,copy) NSArray<NSString *> *userNames;
+@property(nonatomic,strong,nullable) WXTaskPlan *editingTask;
+@property(nonatomic,strong) UITextField *taskNameField;
 @property(nonatomic,strong) UIDatePicker *datePicker;
 @property(nonatomic,strong) UISegmentedControl *repeatControl;
 @property(nonatomic,strong) UISegmentedControl *directionControl;
@@ -69,12 +71,20 @@
 
 @implementation WXTaskComposerViewController
 - (instancetype)initWithTaskStore:(WXTaskStore *)store userNames:(NSArray<NSString *> *)userNames {
+    return [self initWithTaskStore:store editingTask:nil initialUserNames:userNames];
+}
+- (instancetype)initWithTaskStore:(WXTaskStore *)store editingTask:(WXTaskPlan *)task {
+    return [self initWithTaskStore:store editingTask:task initialUserNames:task.userNames ?: @[]];
+}
+- (instancetype)initWithTaskStore:(WXTaskStore *)store editingTask:(WXTaskPlan *)task initialUserNames:(NSArray<NSString *> *)userNames {
     if (!store) return nil;
     if ((self=[super init])) {
         _store=store;
+        _editingTask=[task copy];
         _userNames=[userNames copy] ?: @[];
         _messageItems=[NSMutableArray array];
-        self.title=@"新建定时任务";
+        if (task) for (WXTaskMessageItem *item in task.messageItems) [_messageItems addObject:[item copy]];
+        self.title=task ? @"修改定时任务" : @"新建定时任务";
     }
     return self;
 }
@@ -95,6 +105,14 @@
         [stack.leadingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.leadingAnchor constant:18],
         [stack.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor constant:-18]
     ]];
+    [stack addArrangedSubview:[self label:@"任务名称（必填，最多60字）"]];
+    self.taskNameField=[UITextField new];
+    self.taskNameField.borderStyle=UITextBorderStyleRoundedRect;
+    self.taskNameField.placeholder=@"例如：周一客户跟进 / 生日祝福";
+    self.taskNameField.clearButtonMode=UITextFieldViewModeWhileEditing;
+    self.taskNameField.text=self.editingTask.taskName ?: @"";
+    self.taskNameField.returnKeyType=UIReturnKeyDone;
+    [stack addArrangedSubview:self.taskNameField];
     UILabel *recipients=[self label:[NSString stringWithFormat:@"名单：%lu 位唯一联系人（上限500）",(unsigned long)self.userNames.count]];
     [stack addArrangedSubview:recipients];
 
@@ -124,14 +142,16 @@
     [stack addArrangedSubview:self.datePicker];
     [stack addArrangedSubview:[self label:@"重复方式"]];
     self.repeatControl=[[UISegmentedControl alloc] initWithItems:@[@"一次",@"每天",@"每周",@"每月"]];
-    self.repeatControl.selectedSegmentIndex=0;
+    self.repeatControl.selectedSegmentIndex=self.editingTask ? self.editingTask.repeatMode : 0;
     [self.repeatControl addTarget:self action:@selector(repeatModeChanged) forControlEvents:UIControlEventValueChanged];
     [stack addArrangedSubview:self.repeatControl];
     [stack addArrangedSubview:[self label:@"每周执行日（可多选）"]];
     self.selectedWeekdays=[NSMutableIndexSet indexSet];
     NSCalendar *weekdayCalendar=[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
     NSInteger initialWeekday=[[weekdayCalendar components:NSCalendarUnitWeekday fromDate:self.datePicker.date] weekday];
-    if (initialWeekday>=1 && initialWeekday<=7) [self.selectedWeekdays addIndex:(NSUInteger)initialWeekday];
+    if (self.editingTask && self.editingTask.weekdays.count) {
+        for (NSNumber *day in self.editingTask.weekdays) if (day.integerValue>=1 && day.integerValue<=7) [self.selectedWeekdays addIndex:(NSUInteger)day.integerValue];
+    } else if (initialWeekday>=1 && initialWeekday<=7) [self.selectedWeekdays addIndex:(NSUInteger)initialWeekday];
     self.weekdayStack=[[UIStackView alloc] init];
     self.weekdayStack.axis=UILayoutConstraintAxisHorizontal;
     self.weekdayStack.distribution=UIStackViewDistributionFillEqually;
@@ -153,10 +173,10 @@
     self.weekdayStack.hidden=YES;
     [stack addArrangedSubview:[self label:@"随机偏移方向"]];
     self.directionControl=[[UISegmentedControl alloc] initWithItems:@[@"不偏移",@"提前",@"延后"]];
-    self.directionControl.selectedSegmentIndex=0;
+    self.directionControl.selectedSegmentIndex=self.editingTask ? WXScheduleOffsetNone : 0;
     [stack addArrangedSubview:self.directionControl];
     self.minimumOffsetSlider=[UISlider new];
-    self.minimumOffsetSlider.minimumValue=0; self.minimumOffsetSlider.maximumValue=3600; self.minimumOffsetSlider.value=1;
+    self.minimumOffsetSlider.minimumValue=0; self.minimumOffsetSlider.maximumValue=3600; self.minimumOffsetSlider.value=0;
     [self.minimumOffsetSlider addTarget:self action:@selector(updateOffsetLabel) forControlEvents:UIControlEventValueChanged];
     [stack addArrangedSubview:[self label:@"最小偏移秒数"]];
     [stack addArrangedSubview:self.minimumOffsetSlider];
@@ -167,7 +187,27 @@
     [stack addArrangedSubview:self.maximumOffsetSlider];
     self.offsetLabel=[self label:@"偏移范围：1–60 秒（最大3600秒）"];
     [stack addArrangedSubview:self.offsetLabel];
-    UILabel *note=[self label:@"说明：本版本只保存混合消息内容和本地排期；到期后仍进入待人工确认，不会自动发送。图片和文件会复制到插件私有目录，避免依赖临时选择路径。"];
+    if (self.editingTask) {
+        NSDate *now=NSDate.date;
+        NSDate *baseDate=self.editingTask.baseFireDate;
+        if (baseDate && [baseDate compare:now]==NSOrderedDescending) {
+            self.datePicker.date=baseDate;
+            self.directionControl.selectedSegmentIndex=self.editingTask.offsetDirection;
+            float savedOffset=(float)self.editingTask.appliedOffsetSeconds;
+            self.minimumOffsetSlider.value=savedOffset;
+            self.maximumOffsetSlider.value=savedOffset;
+        } else {
+            NSDate *editDate=self.editingTask.plannedFireDate ?: now;
+            self.datePicker.date=([editDate compare:now]==NSOrderedDescending ? editDate : [NSDate dateWithTimeIntervalSinceNow:60]);
+            self.directionControl.selectedSegmentIndex=WXScheduleOffsetNone;
+            self.minimumOffsetSlider.value=0;
+            self.maximumOffsetSlider.value=0;
+        }
+        [self updateOffsetLabel];
+        [self repeatModeChanged];
+    }
+    [self renderMessageRows];
+    UILabel *note=[self label:@"说明：到期后当前版本仍进入待人工确认，不会自动发送。后续需先完成微信发送接口和后台执行验证。图片和文件会复制到插件私有目录。"];
     note.textColor=UIColor.secondaryLabelColor;
     [stack addArrangedSubview:note];
 }
@@ -361,6 +401,8 @@
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)save {
+    NSString *taskName=[self.taskNameField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (taskName.length==0 || taskName.length>60) { [self showError:@"请填写任务名称（1–60个字符）。"]; return; }
     WXBatchPlan *batch=[WXBatchPlan planWithUserNames:self.userNames operation:@"定时任务"];
     if (!batch.isValid || batch.userNames.count==0 || batch.userNames.count>500) { [self showError:batch.validationError ?: @"请选择1–500位有效联系人。"]; return; }
     if (self.messageItems.count==0) { [self showError:@"请至少添加一条文字、图片或文件内容。"]; return; }
@@ -370,7 +412,8 @@
             return;
         }
     }
-    WXTaskPlan *task=[WXTaskPlan new];
+    WXTaskPlan *task=self.editingTask ? [self.editingTask copy] : [WXTaskPlan new];
+    task.taskName=taskName;
     task.userNames=batch.userNames;
     task.messageItems=self.messageItems.copy;
     task.repeatMode=(WXScheduleRepeatMode)self.repeatControl.selectedSegmentIndex;
@@ -390,11 +433,11 @@
         [self showError:@"无法生成未来执行时间。请把日期调到未来，或调整提前偏移范围后重试。"];
         return;
     }
-    task.state=WXTaskStateScheduled; task.enabled=YES;
+    task.state=WXTaskStateScheduled; task.enabled=YES; task.lastError=nil;
     NSError *error=nil;
     if (![self.store saveTask:task error:&error]) { [self showError:error.localizedDescription ?: @"任务保存失败。"]; return; }
-    UIAlertController *done=[UIAlertController alertControllerWithTitle:@"任务已保存"
-        message:[NSString stringWithFormat:@"%lu 位联系人 · %lu 条内容\n计划执行：%@\n\n内容和附件已保存在本机；当前版本只保存排期，不会自动发送消息。",(unsigned long)task.userNames.count,(unsigned long)task.messageItems.count,task.plannedFireDate]
+    UIAlertController *done=[UIAlertController alertControllerWithTitle:(self.editingTask ? @"任务已修改" : @"任务已保存")
+        message:[NSString stringWithFormat:@"%@\n%lu 位联系人 · %lu 条内容\n计划执行：%@\n\n内容和附件已保存在本机；当前版本只保存排期，不会自动发送消息。",task.taskName,(unsigned long)task.userNames.count,(unsigned long)task.messageItems.count,task.plannedFireDate]
         preferredStyle:UIAlertControllerStyleAlert];
     [done addAction:[UIAlertAction actionWithTitle:@"返回任务列表" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a){ [self dismissViewControllerAnimated:YES completion:nil]; }]];
     [self presentViewController:done animated:YES completion:nil];
