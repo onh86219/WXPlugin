@@ -215,13 +215,24 @@ static BOOL WXDiagMethodIsRelevant(SEL selector) {
 
 static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object, NSString *role) {
     if (!object) {
-        [report appendFormat:@"\n[%@] (nil)\n", role];
+        [report appendFormat:@"\\n[%@] (nil)\\n", role];
         return;
     }
     Class cls = object_getClass(object);
-    [report appendFormat:@"\n========== %@：%@ ==========\n", role, NSStringFromClass(cls)];
-    [report appendFormat:@"对象地址：%p\n类所属镜像：%@\n", object,
-               unsigned int methodCount = 0;
+    const char *image = class_getImageName(cls);
+    [report appendFormat:@"\\n========== %@：%@ ==========\\n", role, NSStringFromClass(cls)];
+    [report appendFormat:@"对象地址：%p\\n类所属镜像：%@\\n", object,
+        image ? [NSString stringWithUTF8String:image] : @"(未知)"];
+
+    NSUInteger hierarchyDepth = 0;
+    for (Class current = cls; current && hierarchyDepth < 5;
+         current = class_getSuperclass(current), hierarchyDepth++) {
+        const char *currentImage = class_getImageName(current);
+        [report appendFormat:@"\\n[类层级 %lu] %@ | 镜像=%@\\n",
+            (unsigned long)hierarchyDepth, NSStringFromClass(current),
+            currentImage ? [NSString stringWithUTF8String:currentImage] : @"(未知)"];
+
+        unsigned int methodCount = 0;
         Method *methods = class_copyMethodList(current, &methodCount);
         NSUInteger relevantCount = 0;
         NSUInteger emittedCount = 0;
@@ -233,21 +244,15 @@ static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object,
             const char *name = selector ? sel_getName(selector) : NULL;
             const char *types = method_getTypeEncoding(methods[i]);
             if (!name) continue;
-            [report appendFormat:@"  相关方法 %@ | types=%s | IMP镜像=%@\n",
+            [report appendFormat:@"  相关方法 %@ | types=%s | IMP镜像=%@\\n",
                 [NSString stringWithUTF8String:name], types ?: "?",
                 WXDiagImageForAddress((const void *)method_getImplementation(methods[i]))];
             emittedCount++;
         }
-        [report appendFormat:@"  直接方法总数=%u；匹配关键词的方法=%lu；已列出=%lu\n",
+        [report appendFormat:@"  直接方法总数=%u；匹配关键词的方法=%lu；已列出=%lu\\n",
             methodCount, (unsigned long)relevantCount, (unsigned long)emittedCount];
-        if (relevantCount > emittedCount) [report appendString:@"  相关方法列表达到120条上限，后续条目已截断。\n"];
-        free(methods);            const char *types = method_getTypeEncoding(methods[i]);
-            if (!name) continue;
-            [report appendFormat:@"  方法 %@ | types=%s | IMP镜像=%@\n",
-                [NSString stringWithUTF8String:name], types ?: "?",
-                WXDiagImageForAddress((const void *)method_getImplementation(methods[i]))];
-        }
-        if (methodCount > methodLimit) [report appendFormat:@"  方法列表截断：共 %u 个，仅列前 %lu 个\n", methodCount, (unsigned long)methodLimit];
+        if (relevantCount > emittedCount)
+            [report appendString:@"  相关方法列表达到120条上限，后续条目已截断。\\n"];
         free(methods);
 
         unsigned int ivarCount = 0;
@@ -256,11 +261,13 @@ static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object,
         for (unsigned int i = 0; i < ivarLimit; i++) {
             const char *name = ivar_getName(ivars[i]);
             const char *type = ivar_getTypeEncoding(ivars[i]);
-            [report appendFormat:@"  ivar %@ | type=%s | offset=%td\n",
+            [report appendFormat:@"  ivar %@ | type=%s | offset=%td\\n",
                 name ? [NSString stringWithUTF8String:name] : @"?",
                 type ?: "?", ivar_getOffset(ivars[i])];
         }
-        if (ivarCount > ivarLimit) [report appendFormat:@"  ivar列表截断：共 %u 个，仅列前 %lu 个\n", ivarCount, (unsigned long)ivarLimit];
+        if (ivarCount > ivarLimit)
+            [report appendFormat:@"  ivar列表截断：共 %u 个，仅列前 %lu 个\\n",
+                ivarCount, (unsigned long)ivarLimit];
         free(ivars);
 
         unsigned int propertyCount = 0;
@@ -269,17 +276,19 @@ static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object,
         for (unsigned int i = 0; i < propertyLimit; i++) {
             const char *name = property_getName(properties[i]);
             const char *attributes = property_getAttributes(properties[i]);
-            [report appendFormat:@"  property %@ | %s\n",
+            [report appendFormat:@"  property %@ | %s\\n",
                 name ? [NSString stringWithUTF8String:name] : @"?", attributes ?: "?"];
         }
-        if (propertyCount > propertyLimit) [report appendFormat:@"  property列表截断：共 %u 个，仅列前 %lu 个\n", propertyCount, (unsigned long)propertyLimit];
+        if (propertyCount > propertyLimit)
+            [report appendFormat:@"  property列表截断：共 %u 个，仅列前 %lu 个\\n",
+                propertyCount, (unsigned long)propertyLimit];
         free(properties);
 
         unsigned int protocolCount = 0;
         Protocol *__unsafe_unretained *protocols = class_copyProtocolList(current, &protocolCount);
         for (unsigned int i = 0; i < protocolCount && i < 40; i++) {
             const char *name = protocol_getName(protocols[i]);
-            if (name) [report appendFormat:@"  protocol %@\n", [NSString stringWithUTF8String:name]];
+            if (name) [report appendFormat:@"  protocol %@\\n", [NSString stringWithUTF8String:name]];
         }
         free(protocols);
     }
