@@ -336,7 +336,7 @@ static NSString *WXMONormalizedIdentifier(id value) {
                 return;
             }
         }
-        if (error) *error = WXMOError(5, @"找不到对应的消息覆盖记录。");
+        blockError = WXMOError(5, @"找不到对应的消息覆盖记录。");
     });
     if (!success && error) *error = blockError;
     return success;
