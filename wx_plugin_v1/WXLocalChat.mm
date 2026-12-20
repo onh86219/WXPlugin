@@ -271,10 +271,14 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
     NSString *user = [userName isKindOfClass:NSString.class]
         ? [userName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
     if (!user.length) { if (error) *error = WXLocalChatError(1, @"联系人标识不能为空。"); return NO; }
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{
-        for (WXLocalChatConversation *c in self.storedConversations) if ([c.userName isEqualToString:user]) { if (error) *error = WXLocalChatError(2, @"该联系人已有本地会话。"); return; }
-        NSMutableArray *next = [self mutableConversationCopies]; WXLocalChatConversation *c = [WXLocalChatConversation new]; c.userName = user; [next insertObject:c atIndex:0]; ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:error];
-    }); return ok;
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
+        for (WXLocalChatConversation *c in self.storedConversations) if ([c.userName isEqualToString:user]) { blockError = WXLocalChatError(2, @"该联系人已有本地会话。"); return; }
+        NSMutableArray *next = [self mutableConversationCopies]; WXLocalChatConversation *c = [WXLocalChatConversation new]; c.userName = user; [next insertObject:c atIndex:0]; ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
@@ -284,16 +288,20 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
     NSString *body = [text isKindOfClass:NSString.class]
         ? [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
     if (![conversationID isKindOfClass:NSString.class] || !conversationID.length || !body.length || (direction != WXLocalChatDirectionIncoming && direction != WXLocalChatDirectionOutgoing)) { if (error) *error = WXLocalChatError(3, @"消息内容或方向无效。"); return NO; }
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{
-        if (!self.storedGloballyEnabled) { if (error) *error = WXLocalChatError(12, @"本地聊天全局开关已关闭。"); return; }
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
+        if (!self.storedGloballyEnabled) { blockError = WXLocalChatError(12, @"本地聊天全局开关已关闭。"); return; }
         NSMutableArray *next = [self mutableConversationCopies];
         for (WXLocalChatConversation *c in next) if ([c.conversationID isEqualToString:conversationID]) {
-            if (!c.enabled) { if (error) *error = WXLocalChatError(13, @"当前本地会话已关闭。"); return; }
+            if (!c.enabled) { blockError = WXLocalChatError(13, @"当前本地会话已关闭。"); return; }
             WXLocalChatMessage *m = [WXLocalChatMessage new]; m.text = body; m.direction = direction; c.messages = [c.messages arrayByAddingObject:m]; ok = YES; break;
         }
-        if (!ok) { if (error) *error = WXLocalChatError(4, @"找不到指定的本地会话。"); return; }
-        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:error];
-    }); return ok;
+        if (!ok) { blockError = WXLocalChatError(4, @"找不到指定的本地会话。"); return; }
+        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
@@ -304,7 +312,9 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
         ? [newText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
     if (![messageID isKindOfClass:NSString.class] || !messageID.length ||
         ![conversationID isKindOfClass:NSString.class] || !conversationID.length || !body.length) { if (error) *error = WXLocalChatError(5, @"消息内容不能为空。"); return NO; }
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
         NSMutableArray *next = [self mutableConversationCopies];
         for (WXLocalChatConversation *c in next) if ([c.conversationID isEqualToString:conversationID]) {
             NSMutableArray *messages = [c.messages mutableCopy];
@@ -313,9 +323,11 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
                 WXLocalChatRevision *revision = [WXLocalChatRevision new]; revision.text = old.text; revision.editedAt = NSDate.date; m.revisions = [old.revisions arrayByAddingObject:revision]; messages[i] = m; c.messages = messages; ok = YES; break;
             }} break;
         }
-        if (!ok) { if (error) *error = WXLocalChatError(6, @"找不到可编辑的本地消息。"); return; }
-        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:error];
-    }); return ok;
+        if (!ok) { blockError = WXLocalChatError(6, @"找不到可编辑的本地消息。"); return; }
+        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
@@ -327,7 +339,9 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
         if (error) *error = WXLocalChatError(14, @"会话标识和消息标识必须是有效的非空字符串。");
         return NO;
     }
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
         NSMutableArray *next = [self mutableConversationCopies];
         for (WXLocalChatConversation *c in next) if ([c.conversationID isEqualToString:conversationID]) {
             NSMutableArray *messages = [c.messages mutableCopy];
@@ -335,9 +349,11 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
                 WXLocalChatMessage *m = [WXLocalChatMessage new]; m.messageID = old.messageID; m.text = old.text; m.createdAt = old.createdAt; m.direction = old.direction; m.deleted = deleted; m.revisions = old.revisions; messages[i] = m; c.messages = messages; ok = YES; break;
             }} break;
         }
-        if (!ok) { if (error) *error = WXLocalChatError(7, @"找不到指定的本地消息。"); return; }
-        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:error];
-    }); return ok;
+        if (!ok) { blockError = WXLocalChatError(7, @"找不到指定的本地消息。"); return; }
+        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
@@ -348,14 +364,29 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
         if (error) *error = WXLocalChatError(15, @"会话标识必须是有效的非空字符串。");
         return NO;
     }
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{ NSMutableArray *next = [self mutableConversationCopies]; for (WXLocalChatConversation *c in next) if ([c.conversationID isEqualToString:conversationID]) { c.enabled = enabled; ok = YES; break; } if (!ok) { if (error) *error = WXLocalChatError(8, @"找不到指定的本地会话。"); return; } ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:error]; }); return ok;
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
+        NSMutableArray *next = [self mutableConversationCopies];
+        for (WXLocalChatConversation *c in next) if ([c.conversationID isEqualToString:conversationID]) { c.enabled = enabled; ok = YES; break; }
+        if (!ok) { blockError = WXLocalChatError(8, @"找不到指定的本地会话。"); return; }
+        ok = [self persistLocked:next enabled:self.storedGloballyEnabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
 - (BOOL)setGloballyEnabled:(BOOL)enabled error:(NSError **)error {
     @synchronized ([WXLocalChatStore class]) {
         [self reload];
-    __block BOOL ok = NO; dispatch_sync(self.queue, ^{ ok = [self persistLocked:self.storedConversations enabled:enabled error:error]; }); return ok;
+    __block BOOL ok = NO;
+    __block NSError *blockError = nil;
+    dispatch_sync(self.queue, ^{
+        ok = [self persistLocked:self.storedConversations enabled:enabled error:&blockError];
+    });
+    if (!ok && error) *error = blockError;
+    return ok;
 
     }
 }
@@ -406,7 +437,7 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
     if (!self.store.isGloballyEnabled || ![self isConversationEnabled]) { UIAlertController *notice=[UIAlertController alertControllerWithTitle:@"本地会话已关闭" message:@"全局开关或当前会话开关处于关闭状态。" preferredStyle:UIAlertControllerStyleAlert]; [notice addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:notice animated:YES completion:nil]; return; }
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"添加本地消息" message:@"不会发送给任何微信联系人。" preferredStyle:UIAlertControllerStyleAlert]; [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.placeholder = @"消息内容"; }];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof__(self) weakSelf = self;
     [a addAction:[UIAlertAction actionWithTitle:@"模拟对方" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){ NSError *e=nil; [weakSelf.store addMessageForConversationID:weakSelf.conversationID text:a.textFields.firstObject.text ?: @"" direction:WXLocalChatDirectionIncoming error:&e]; [weakSelf.tableView reloadData]; if(e) [weakSelf presentStoreError:e title:@"添加本地消息失败"]; }]];
     [a addAction:[UIAlertAction actionWithTitle:@"模拟我方" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){ NSError *e=nil; [weakSelf.store addMessageForConversationID:weakSelf.conversationID text:a.textFields.firstObject.text ?: @"" direction:WXLocalChatDirectionOutgoing error:&e]; [weakSelf.tableView reloadData]; if(e) [weakSelf presentStoreError:e title:@"添加本地消息失败"]; }]];
     [self presentViewController:a animated:YES completion:nil];
@@ -415,7 +446,7 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
     WXLocalChatConversation *target=nil; for (WXLocalChatConversation *c in self.store.conversations) if ([c.conversationID isEqualToString:self.conversationID]) { target=c; break; }
     NSMutableArray *deleted=[NSMutableArray array]; for (WXLocalChatMessage *m in target.messages) if (m.deleted) [deleted addObject:m];
     if (!deleted.count) { UIAlertController *n=[UIAlertController alertControllerWithTitle:@"没有已删除消息" message:nil preferredStyle:UIAlertControllerStyleAlert]; [n addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:n animated:YES completion:nil]; return; }
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"选择恢复的本地消息" message:nil preferredStyle:UIAlertControllerStyleActionSheet]; __weak typeof(self) weakSelf=self;
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"选择恢复的本地消息" message:nil preferredStyle:UIAlertControllerStyleActionSheet]; __weak __typeof__(self) weakSelf=self;
     for (WXLocalChatMessage *m in deleted) { NSString *title=m.text.length>32 ? [[m.text substringToIndex:32] stringByAppendingString:@"…"] : m.text; [a addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){ NSError *e=nil; [weakSelf.store setMessageID:m.messageID conversationID:weakSelf.conversationID deleted:NO error:&e]; [weakSelf.tableView reloadData]; if(e) [weakSelf presentStoreError:e title:@"恢复本地消息失败"]; }]]; }
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; a.popoverPresentationController.barButtonItem=self.navigationItem.leftBarButtonItem; [self presentViewController:a animated:YES completion:nil];
 }
@@ -425,7 +456,7 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section != 1) return; WXLocalChatMessage *m = self.visibleMessages[indexPath.row]; NSMutableString *history=[NSMutableString stringWithString:@"仅修改插件本地内容。\n修订历史："]; if (!m.revisions.count) [history appendString:@"无"]; for (WXLocalChatRevision *r in m.revisions) { [history appendFormat:@"\n%@：%@", [NSDateFormatter localizedStringFromDate:r.editedAt dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle], r.text]; } UIAlertController *a = [UIAlertController alertControllerWithTitle:@"编辑本地消息" message:history preferredStyle:UIAlertControllerStyleAlert]; [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.text = m.text; }];
-    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; __weak typeof(self) weakSelf=self;
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; __weak __typeof__(self) weakSelf=self;
     [a addAction:[UIAlertAction actionWithTitle:@"保存修改" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){ NSError *e=nil; [weakSelf.store editMessageID:m.messageID conversationID:weakSelf.conversationID newText:a.textFields.firstObject.text ?: @"" error:&e]; [weakSelf.tableView reloadData]; if(e) [weakSelf presentStoreError:e title:@"编辑本地消息失败"]; }]]; [self presentViewController:a animated:YES completion:nil];
 }
 @end
@@ -473,7 +504,7 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
     NSInteger row=sender.tag; NSArray *items=self.store.conversations; if(row<=0 || row>(NSInteger)items.count) return; WXLocalChatConversation *c=items[(NSUInteger)row-1]; NSError *e=nil; [self.store setConversationID:c.conversationID enabled:sender.isOn error:&e]; [self.tableView reloadData]; if(e) [self presentStoreError:e title:@"会话开关保存失败"];
 }
 - (void)addConversation {
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"新建本地会话" message:@"输入联系人标识，仅用于本地分类，不会联系对方。" preferredStyle:UIAlertControllerStyleAlert]; [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.placeholder=@"微信用户名或备注"; f.autocapitalizationType=UITextAutocapitalizationTypeNone;}]; [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; __weak typeof(self) weakSelf=self;
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"新建本地会话" message:@"输入联系人标识，仅用于本地分类，不会联系对方。" preferredStyle:UIAlertControllerStyleAlert]; [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.placeholder=@"微信用户名或备注"; f.autocapitalizationType=UITextAutocapitalizationTypeNone;}]; [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]]; __weak __typeof__(self) weakSelf=self;
     [a addAction:[UIAlertAction actionWithTitle:@"创建" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){NSError *e=nil; [weakSelf.store addConversationForUser:a.textFields.firstObject.text ?: @"" error:&e]; [weakSelf.tableView reloadData]; if(e) [weakSelf presentStoreError:e title:@"创建本地会话失败"];}]]; [self presentViewController:a animated:YES completion:nil];
 }
 - (void)toggleGlobal { NSError *e=nil; BOOL next=!self.store.isGloballyEnabled; [self.store setGloballyEnabled:next error:&e]; [self.tableView reloadData]; if(e) [self presentStoreError:e title:@"全局开关保存失败"]; }
