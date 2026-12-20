@@ -12,12 +12,12 @@
 @property(nonatomic, strong) UISearchController *searchController;
 @property(nonatomic, copy) NSString *loadDiagnostic;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *displayInfoCache;
-@property(nonatomic,strong) WXTaskStore *taskStore;
+@property(nonatomic,strong, nullable) WXTaskStore *taskStore;
 @end
 
 @implementation WXContactsViewController
 - (instancetype)init { return [self initWithTaskStore:nil]; }
-- (instancetype)initWithTaskStore:(WXTaskStore *)store {
+- (instancetype)initWithTaskStore:(WXTaskStore * _Nullable)store {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
         _taskStore = store;
         _allUserNames = @[];
