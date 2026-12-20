@@ -309,9 +309,9 @@ static void WXDiagAppendTableManagerDetails(NSMutableString *report, UIViewContr
                     [report appendFormat:@"      control=%@ events=%lu\n",
                         NSStringFromClass(control.class), (unsigned long)control.allControlEvents];
                     for (id target in control.allTargets) {
-                        NSSet<NSString *> *actions = [control actionsForTarget:target forControlEvent:UIControlEventAllEvents];
+                        NSArray<NSString *> *actions = [control actionsForTarget:target forControlEvent:UIControlEventAllEvents];
                         [report appendFormat:@"        target=%@ actions=%@\n",
-                            NSStringFromClass([target class]), actions.allObjects];
+                            NSStringFromClass([target class]), actions ?: @[]];
                     }
                 }
             }
