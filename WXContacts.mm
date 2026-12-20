@@ -45,13 +45,22 @@
     id contact = [self contactForUserName:userName];
     if (!contact) return @{};
     NSMutableDictionary<NSString *, NSString *> *info = [NSMutableDictionary dictionary];
-    // These are candidate public-style accessors; missing, non-object, or non-string
-    // results are ignored. Runtime verification on the target WeChat build is still required.
-    NSArray<NSString *> *fields = @[@"userName", @"nickname", @"remark", @"alias"];
-    for (NSString *field in fields) {
-        NSString *value = [self safeStringFromObject:contact selectorName:field];
-        if (value.length) info[field] = value;
-    }
+    // Verified against the user's WeChat 8.0.81 CContact/CBaseContact runtime.
+    // These are zero-argument Objective-C getters, not direct ivar reads. Keep
+    // signature/type checks in safeStringFromObject and never invoke setters.
+    NSString *user = [self safeStringFromObject:contact selectorName:@"userName"];
+    if (user.length) info[@"userName"] = user;
+
+    // CBaseContact nickname and remark accessors exposed by this WeChat build.
+    NSString *nickname = [self safeStringFromObject:contact selectorName:@"m_nsNickName"];
+    if (!nickname.length) nickname = [self safeStringFromObject:contact selectorName:@"getContactDisplayName"];
+    if (nickname.length) info[@"nickname"] = nickname;
+
+    NSString *remark = [self safeStringFromObject:contact selectorName:@"m_nsRemark"];
+    if (remark.length) info[@"remark"] = remark;
+
+    NSString *alias = [self safeStringFromObject:contact selectorName:@"m_nsAliasName"];
+    if (alias.length) info[@"alias"] = alias;
     return info.copy;
 }
 + (id)allLabelsRaw {
