@@ -1,6 +1,7 @@
 #import "WXContacts.h"
 #import "WXRuntime.h"
 #import <objc/runtime.h>
+#include <string.h>
 
 @implementation WXContacts
 + (id)allContactUserNamesRaw {
