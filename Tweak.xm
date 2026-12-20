@@ -144,7 +144,7 @@ static void WXPluginEnsureSettingsEntry(UIViewController *controller) {
 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    __weak UIViewController *weakController = self;
+    __weak UIViewController *weakController = (UIViewController *)self;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *controller = weakController;
         WXPluginEnsureSettingsEntry(controller);
@@ -153,7 +153,7 @@ static void WXPluginEnsureSettingsEntry(UIViewController *controller) {
 
 %new
 - (void)wxplugin_openHome {
-    WXPresentPluginHomeFromViewController(self);
+    WXPresentPluginHomeFromViewController((UIViewController *)self);
 }
 
 %end
