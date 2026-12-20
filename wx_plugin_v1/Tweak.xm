@@ -94,7 +94,17 @@ static void WXDiagAppendMethodOrigins(NSMutableString *report, Class cls) {
         @"viewDidAppear:",
         @"tableView:numberOfRowsInSection:",
         @"tableView:cellForRowAtIndexPath:",
-        @"tableView:didSelectRowAtIndexPath:"
+        @"tableView:didSelectRowAtIndexPath:",
+        @"settingIndexRootNode",
+        @"getSettingIndexTree",
+        @"clearSettingIndexTree",
+        @"refreshTableData",
+        @"setupSearchRelatedFeatures",
+        @"showGeneralView",
+        @"showChatCell",
+        @"showVoipCell",
+        @"showOtherFunctionCell",
+        @"handleSearchBarTapped:"
     ];
     [report appendString:@"\n========== 关键方法来源（只读 IMP 地址归属） ==========\n"];
     [report appendFormat:@"控制器类所属镜像：%@\n", class_getImageName(cls) ? [NSString stringWithUTF8String:class_getImageName(cls)] : @"(未知)"];
@@ -191,6 +201,18 @@ static void WXDiagAppendControllerHierarchy(NSMutableString *report, UIViewContr
 }
 
 
+static BOOL WXDiagMethodIsRelevant(SEL selector) {
+    if (!selector) return NO;
+    NSString *name = NSStringFromSelector(selector).lowercaseString;
+    NSArray<NSString *> *tokens = @[@"tableview", @"table", @"section", @"row", @"cell",
+        @"item", @"node", @"select", @"reload", @"indexpath", @"index", @"root",
+        @"datasource", @"delegate", @"manager", @"setting"];
+    for (NSString *token in tokens) {
+        if ([name containsString:token]) return YES;
+    }
+    return NO;
+}
+
 static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object, NSString *role) {
     if (!object) {
         [report appendFormat:@"\n[%@] (nil)\n", role];
@@ -199,21 +221,27 @@ static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object,
     Class cls = object_getClass(object);
     [report appendFormat:@"\n========== %@：%@ ==========\n", role, NSStringFromClass(cls)];
     [report appendFormat:@"对象地址：%p\n类所属镜像：%@\n", object,
-        class_getImageName(cls) ? [NSString stringWithUTF8String:class_getImageName(cls)] : @"(未知)"];
-
-    NSUInteger hierarchyDepth = 0;
-    for (Class current = cls; current && hierarchyDepth < 5; current = class_getSuperclass(current), hierarchyDepth++) {
-        [report appendFormat:@"\n[类层级 %lu] %@ | 镜像=%@\n", (unsigned long)hierarchyDepth,
-            NSStringFromClass(current),
-            class_getImageName(current) ? [NSString stringWithUTF8String:class_getImageName(current)] : @"(未知)"];
-
-        unsigned int methodCount = 0;
+               unsigned int methodCount = 0;
         Method *methods = class_copyMethodList(current, &methodCount);
-        NSUInteger methodLimit = MIN(methodCount, 100);
-        for (unsigned int i = 0; i < methodLimit; i++) {
+        NSUInteger relevantCount = 0;
+        NSUInteger emittedCount = 0;
+        for (unsigned int i = 0; i < methodCount; i++) {
             SEL selector = method_getName(methods[i]);
+            if (!WXDiagMethodIsRelevant(selector)) continue;
+            relevantCount++;
+            if (emittedCount >= 120) continue;
             const char *name = selector ? sel_getName(selector) : NULL;
             const char *types = method_getTypeEncoding(methods[i]);
+            if (!name) continue;
+            [report appendFormat:@"  相关方法 %@ | types=%s | IMP镜像=%@\n",
+                [NSString stringWithUTF8String:name], types ?: "?",
+                WXDiagImageForAddress((const void *)method_getImplementation(methods[i]))];
+            emittedCount++;
+        }
+        [report appendFormat:@"  直接方法总数=%u；匹配关键词的方法=%lu；已列出=%lu\n",
+            methodCount, (unsigned long)relevantCount, (unsigned long)emittedCount];
+        if (relevantCount > emittedCount) [report appendString:@"  相关方法列表达到120条上限，后续条目已截断。\n"];
+        free(methods);            const char *types = method_getTypeEncoding(methods[i]);
             if (!name) continue;
             [report appendFormat:@"  方法 %@ | types=%s | IMP镜像=%@\n",
                 [NSString stringWithUTF8String:name], types ?: "?",
@@ -277,6 +305,14 @@ static void WXDiagAppendTableManagerDetails(NSMutableString *report, UIViewContr
         [report appendFormat:@"\n[Table %lu] class=%@ frame=%@ style=%ld\n",
             (unsigned long)tableIndex++, NSStringFromClass(table.class),
             NSStringFromCGRect(table.frame), (long)table.style];
+        [report appendFormat:@"  tableHeaderView=%@ frame=%@\n",
+            table.tableHeaderView ? NSStringFromClass(table.tableHeaderView.class) : @"(nil)",
+            table.tableHeaderView ? NSStringFromCGRect(table.tableHeaderView.frame) : @"(无)"];
+        [report appendFormat:@"  tableFooterView=%@ frame=%@\n",
+            table.tableFooterView ? NSStringFromClass(table.tableFooterView.class) : @"(nil)",
+            table.tableFooterView ? NSStringFromCGRect(table.tableFooterView.frame) : @"(无)"];
+        [report appendFormat:@"  contentSize=%@ contentInset=%@\n",
+            NSStringFromCGSize(table.contentSize), NSStringFromUIEdgeInsets(table.contentInset)];
         id dataSource = table.dataSource;
         id delegate = table.delegate;
         WXDiagAppendObjectRuntimeDetails(report, dataSource, @"UITableView dataSource");
@@ -324,7 +360,7 @@ static void WXDiagAppendTableManagerDetails(NSMutableString *report, UIViewContr
 }
 
 static NSString *WXDiagBuildReport(UIViewController *controller) {
-    NSMutableString *report = [NSMutableString stringWithString:@"WXPlugin V0.44 PATCH031 表格管理器只读诊断\n"];
+    NSMutableString *report = [NSMutableString stringWithString:@"WXPlugin V0.44 PATCH032 表格管理器定向只读诊断\n"];
     [report appendFormat:@"时间：%@\n", [NSDate date]];
     [report appendFormat:@"微信 Bundle：%@\n", NSBundle.mainBundle.bundleIdentifier ?: @"未知"];
     [report appendFormat:@"当前控制器：%@\n", NSStringFromClass(controller.class)];
@@ -338,10 +374,6 @@ static NSString *WXDiagBuildReport(UIViewController *controller) {
     NSUInteger budget = 180;
     WXDiagAppendVisibleSettingsUI(report, controller.view, 0, &budget);
     if (budget == 0) [report appendString:@"\n视图树达到 180 个节点上限，后续节点未列出。\n"];
-    [report appendString:@"\n========== Setting/Config 候选类 =========="];
-    for (NSString *line in [WXRuntime settingsClassDiagnostics]) {
-        [report appendFormat:@"\n%@", line];
-    }
     [report appendString:@"\n========== 安全说明 ==========\n只读取类名、方法签名、IMP 所属镜像、公开 UIKit 视图属性和当前可见表格行；不会调用微信私有方法、不会安装 Hook、不会修改微信数据。"];
     return [report copy];
 }
@@ -380,7 +412,7 @@ static void WXDiagPoll(void) {
 
 %ctor {
     @autoreleasepool {
-        NSLog(@"[WXPlugin] V0.44 PATCH031 table-manager diagnostic loaded; read-only observer armed");
+        NSLog(@"[WXPlugin] V0.44 PATCH032 targeted table-manager diagnostic loaded; read-only observer armed");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WXDiagPoll();
         });
