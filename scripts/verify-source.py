@@ -92,6 +92,22 @@ check('PATCH042 avatar diagnostics are read-only and bounded',
       'classCount < 80' in contacts_source and 'methodCountTotal < 900' in contacts_source and
       '不调用头像 getter' in contacts_source and '通讯录头像接口诊断（只读）' in contacts_ui)
 
+runtime_header = (ROOT / 'WXRuntime.h').read_text(encoding='utf-8')
+check('PATCH043 observes only natural CContact avatar getter calls with exact object-return ABI',
+      'startContactAvatarNaturalTrace' in runtime_header and
+      'stopContactAvatarNaturalTraceAndReport' in runtime_header and
+      'CContact.getContactHeadImage' in runtime_source and
+      'method_getNumberOfArguments(target) != 2' in runtime_source and
+      'WXAvatarTraceGetContactHeadImage' in runtime_source and
+      'method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage)' in runtime_source and
+      'WXAvatarTraceMaxRecords = 200' in runtime_source)
+check('PATCH043 avatar observer forwards original result and records metadata only',
+      '((id (*)(id, SEL))original)(receiver, selector)' in runtime_source and
+      'object_getClass(result)' in runtime_source and
+      '不记录联系人用户名、昵称、备注、头像 URL' in runtime_source and
+      '开始头像自然调用观察（只读）' in contacts_ui and
+      '停止并复制头像观察报告' in contacts_ui)
+
 
 tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')

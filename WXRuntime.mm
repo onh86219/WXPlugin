@@ -295,6 +295,97 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     free(classes);
     return WXTraceHookCount;
 }
+
+static IMP WXAvatarTraceOriginalGetContactHeadImage = NULL;
+static BOOL WXAvatarTraceHookInstalled = NO;
+static BOOL WXAvatarTraceActive = NO;
+static NSUInteger WXAvatarTraceSuppressed = 0;
+static NSMutableArray<NSString *> *WXAvatarTraceRecords;
+static const NSUInteger WXAvatarTraceMaxRecords = 200;
+
+static const char *WXAvatarSkipTypeQualifiers(const char *type) {
+    if (!type) return "";
+    while (*type == 'r' || *type == 'n' || *type == 'N' ||
+           *type == 'o' || *type == 'O' || *type == 'R' || *type == 'V') type++;
+    return type;
+}
+
+/// Transparent observer: always calls the original CContact implementation first,
+/// returns its exact object unchanged, and records only runtime class metadata.
+static id WXAvatarTraceGetContactHeadImage(id receiver, SEL selector) {
+    IMP original = WXAvatarTraceOriginalGetContactHeadImage;
+    if (!original) return nil;
+    id result = ((id (*)(id, SEL))original)(receiver, selector);
+    [WXTraceLock lock];
+    if (WXAvatarTraceActive) {
+        if (WXAvatarTraceRecords.count < WXAvatarTraceMaxRecords) {
+            Class receiverClass = object_getClass(receiver);
+            Class resultClass = result ? object_getClass(result) : Nil;
+            const char *receiverName = receiverClass ? class_getName(receiverClass) : NULL;
+            const char *resultName = resultClass ? class_getName(resultClass) : NULL;
+            [WXAvatarTraceRecords addObject:[NSString stringWithFormat:
+                @"调用 #%lu | 接收对象类=%@ | 返回对象类型=%@",
+                (unsigned long)(WXAvatarTraceRecords.count + 1),
+                receiverName ? [NSString stringWithUTF8String:receiverName] : @"unknown",
+                resultName ? [NSString stringWithUTF8String:resultName] : @"nil"]];
+        } else {
+            WXAvatarTraceSuppressed++;
+        }
+    }
+    [WXTraceLock unlock];
+    return result;
+}
+
+static BOOL WXAvatarInstallNaturalCallObserver(NSString **reason) {
+    Class contactClass = NSClassFromString(@"CContact");
+    if (!contactClass) {
+        if (reason) *reason = @"当前进程未发现 CContact 类；未安装观察器。";
+        return NO;
+    }
+    SEL selector = NSSelectorFromString(@"getContactHeadImage");
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(contactClass, &count);
+    Method target = NULL;
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(methods[i]) == selector) { target = methods[i]; break; }
+    }
+    free(methods);
+    if (!target) {
+        if (reason) *reason = @"CContact 未直接声明 getContactHeadImage；为避免误改父类方法，未安装观察器。";
+        return NO;
+    }
+    if (WXAvatarTraceHookInstalled) return YES;
+
+    if (method_getNumberOfArguments(target) != 2) {
+        if (reason) *reason = @"getContactHeadImage 参数数量不符合无参数实例方法；未安装观察器。";
+        return NO;
+    }
+    char *returnType = method_copyReturnType(target);
+    char *selfType = method_copyArgumentType(target, 0);
+    char *selectorType = method_copyArgumentType(target, 1);
+    BOOL signatureOK =
+        strcmp(WXAvatarSkipTypeQualifiers(returnType), "@") == 0 &&
+        strcmp(WXAvatarSkipTypeQualifiers(selfType), "@") == 0 &&
+        strcmp(WXAvatarSkipTypeQualifiers(selectorType), ":") == 0;
+    free(returnType);
+    free(selfType);
+    free(selectorType);
+    if (!signatureOK) {
+        if (reason) *reason = @"getContactHeadImage 的 ABI 与 @16@0:8 不一致；未安装观察器。";
+        return NO;
+    }
+
+    IMP original = method_getImplementation(target);
+    if (!original || original == (IMP)WXAvatarTraceGetContactHeadImage) {
+        if (reason) *reason = @"无法取得有效原始 IMP，或观察器已被其他方式替换；未重复安装。";
+        return NO;
+    }
+    WXAvatarTraceOriginalGetContactHeadImage = original;
+    method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage);
+    WXAvatarTraceHookInstalled = YES;
+    return YES;
+}
+
 @implementation WXRuntime
 + (void)initialize {
     if (self == WXRuntime.class) {
@@ -302,6 +393,7 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
         WXTraceOriginals = [NSMutableDictionary dictionary];
         WXTraceRecords = [NSMutableArray array];
         WXTraceMethodCounts = [NSMutableDictionary dictionary];
+        WXAvatarTraceRecords = [NSMutableArray array];
     }
 }
 
@@ -507,6 +599,46 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     if (suppressed) [report appendFormat:@"\n因单方法频率限制或总记录上限而省略的事件：%lu\n", (unsigned long)suppressed];
     [report appendFormat:@"同一方法每个阶段最多记录：%lu 次\n", (unsigned long)WXTraceMaxRecordsPerMethod];
     [report appendString:@"\n隐私说明：不记录聊天正文、联系人资料、媒体内容、真实路径、URL 或对象 description。"];
+    return report;
+}
+
+
++ (NSString *)startContactAvatarNaturalTrace {
+    [WXTraceLock lock];
+    if (WXAvatarTraceActive) {
+        [WXTraceLock unlock];
+        return @"头像自然调用观察已经在运行；请继续操作微信原生通讯录，完成后再停止并复制报告。";
+    }
+    NSString *reason = nil;
+    if (!WXAvatarInstallNaturalCallObserver(&reason)) {
+        [WXTraceLock unlock];
+        return reason ?: @"头像观察器安装失败；未启动采集。";
+    }
+    [WXAvatarTraceRecords removeAllObjects];
+    WXAvatarTraceSuppressed = 0;
+    WXAvatarTraceActive = YES;
+    [WXTraceLock unlock];
+    return @"已开启 CContact.getContactHeadImage 自然调用观察。现在关闭插件页面，进入微信原生通讯录并上下滚动联系人列表；可打开几位联系人资料页再返回。操作完成后重新打开插件，进入通讯录管理 → 操作 →「停止并复制头像观察报告」。只记录接收对象类和返回对象类型，不读取头像内容或联系人资料。";
+}
+
++ (NSString *)stopContactAvatarNaturalTraceAndReport {
+    [WXTraceLock lock];
+    WXAvatarTraceActive = NO;
+    NSArray<NSString *> *records = [WXAvatarTraceRecords copy];
+    NSUInteger suppressed = WXAvatarTraceSuppressed;
+    BOOL installed = WXAvatarTraceHookInstalled;
+    [WXTraceLock unlock];
+
+    NSMutableString *report = [NSMutableString stringWithFormat:
+        @"WXPlugin PATCH043 头像自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装：%@\n目标：CContact.getContactHeadImage\nABI：@16@0:8\n记录数：%lu\n记录上限：%lu\n\n",
+        installed ? @"是" : @"否", (unsigned long)records.count, (unsigned long)WXAvatarTraceMaxRecords];
+    if (!installed) [report appendString:@"未安装观察器；请检查目标类和方法是否存在。\n"];
+    for (NSString *line in records) [report appendFormat:@"%@\n", line];
+    if (suppressed) [report appendFormat:@"达到记录上限后省略：%lu 次\n", (unsigned long)suppressed];
+    if (records.count == 0) {
+        [report appendString:@"未观察到 getContactHeadImage 的自然调用。可能是测试路径未触发该方法，也可能原生头像加载走其他接口；不能据此判断头像不存在。\n"];
+    }
+    [report appendString:@"\n隐私边界：不记录联系人用户名、昵称、备注、头像 URL、参数值、图片内容或对象 description；不主动调用目标 getter，不下载图片，不修改联系人。"];
     return report;
 }
 

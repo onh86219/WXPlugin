@@ -11,6 +11,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)stopMessageSendTrace;
 /// Returns a bounded report containing method metadata only.
 + (NSString *)messageSendTraceReport;
+/// Observes only natural calls to CContact.getContactHeadImage after transparent forwarding.
++ (NSString *)startContactAvatarNaturalTrace;
+/// Stops the observer and returns a bounded metadata-only report.
++ (NSString *)stopContactAvatarNaturalTraceAndReport;
 + (nullable id)serviceNamed:(NSString *)className;
 /// Invokes only object-returning methods whose explicit arguments are objects.
 + (nullable id)invokeObject:(nullable id)target selectorName:(NSString *)selectorName arguments:(NSArray *)arguments;

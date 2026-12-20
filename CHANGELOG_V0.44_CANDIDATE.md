@@ -22,3 +22,12 @@
 ## Verification
 - Static source checks cover archive compatibility, secure message-item coding, attachment storage, picker UI, and framework linkage.
 - Objective-C/Theos compilation, ARM64 packaging, injection, and device UI behavior require the GitHub Actions build and subsequent device testing.
+
+ 
+## PATCH043 avatar natural-call observation
+- Add a bounded, metadata-only observer for the verified `CContact.getContactHeadImage` selector.
+- Install only when the method is declared directly on `CContact` and its ABI is verified as a zero-argument Objective-C object return (`@16@0:8`).
+- The wrapper calls the original IMP first and returns the exact original object unchanged; it records only receiver and return runtime class names.
+- The observer is activated only on explicit user action, can be stopped from the contacts operation menu, and caps records at 200.
+- It never invokes the getter itself, reads avatar fields/URLs, records contact identifiers or image contents, or modifies contact data.
+- A zero-event report is inconclusive; it does not prove that WeChat lacks an avatar API.
