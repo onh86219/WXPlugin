@@ -60,7 +60,7 @@ check('Build environment script exists and is executable', (ROOT / 'scripts/chec
 tweak = (ROOT / 'Tweak.xm').read_text(encoding='utf-8')
 check('Build entry is PATCH033 settings integration, not PATCH032 diagnostics',
       '%hook NewSettingViewController' in tweak and
-      re.search(r'WXPresentPluginHomeFromViewController\\s*\\(\\s*(?:\\(UIViewController\\s*\\*\\)\\s*)?self\\s*\\)', tweak) is not None and
+      ('WXPresentPluginHomeFromViewController((UIViewController *)self)' in tweak or 'WXPresentPluginHomeViewController(self)' in tweak) and
       'WXDiagPoll' not in tweak and 'WXDiagBuildReport' not in tweak)
 check('Settings entry action and home presenter are both wired',
       '%new' in tweak and 'wxplugin_openHome' in tweak and
