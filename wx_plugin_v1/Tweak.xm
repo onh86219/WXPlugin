@@ -190,8 +190,141 @@ static void WXDiagAppendControllerHierarchy(NSMutableString *report, UIViewContr
     }
 }
 
+
+static void WXDiagAppendObjectRuntimeDetails(NSMutableString *report, id object, NSString *role) {
+    if (!object) {
+        [report appendFormat:@"\n[%@] (nil)\n", role];
+        return;
+    }
+    Class cls = object_getClass(object);
+    [report appendFormat:@"\n========== %@：%@ ==========\n", role, NSStringFromClass(cls)];
+    [report appendFormat:@"对象地址：%p\n类所属镜像：%@\n", object,
+        class_getImageName(cls) ? [NSString stringWithUTF8String:class_getImageName(cls)] : @"(未知)"];
+
+    NSUInteger hierarchyDepth = 0;
+    for (Class current = cls; current && hierarchyDepth < 5; current = class_getSuperclass(current), hierarchyDepth++) {
+        [report appendFormat:@"\n[类层级 %lu] %@ | 镜像=%@\n", (unsigned long)hierarchyDepth,
+            NSStringFromClass(current),
+            class_getImageName(current) ? [NSString stringWithUTF8String:class_getImageName(current)] : @"(未知)"];
+
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(current, &methodCount);
+        NSUInteger methodLimit = MIN(methodCount, 100);
+        for (unsigned int i = 0; i < methodLimit; i++) {
+            SEL selector = method_getName(methods[i]);
+            const char *name = selector ? sel_getName(selector) : NULL;
+            const char *types = method_getTypeEncoding(methods[i]);
+            if (!name) continue;
+            [report appendFormat:@"  方法 %@ | types=%s | IMP镜像=%@\n",
+                [NSString stringWithUTF8String:name], types ?: "?",
+                WXDiagImageForAddress((const void *)method_getImplementation(methods[i]))];
+        }
+        if (methodCount > methodLimit) [report appendFormat:@"  方法列表截断：共 %u 个，仅列前 %lu 个\n", methodCount, (unsigned long)methodLimit];
+        free(methods);
+
+        unsigned int ivarCount = 0;
+        Ivar *ivars = class_copyIvarList(current, &ivarCount);
+        NSUInteger ivarLimit = MIN(ivarCount, 80);
+        for (unsigned int i = 0; i < ivarLimit; i++) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *type = ivar_getTypeEncoding(ivars[i]);
+            [report appendFormat:@"  ivar %@ | type=%s | offset=%td\n",
+                name ? [NSString stringWithUTF8String:name] : @"?",
+                type ?: "?", ivar_getOffset(ivars[i])];
+        }
+        if (ivarCount > ivarLimit) [report appendFormat:@"  ivar列表截断：共 %u 个，仅列前 %lu 个\n", ivarCount, (unsigned long)ivarLimit];
+        free(ivars);
+
+        unsigned int propertyCount = 0;
+        objc_property_t *properties = class_copyPropertyList(current, &propertyCount);
+        NSUInteger propertyLimit = MIN(propertyCount, 60);
+        for (unsigned int i = 0; i < propertyLimit; i++) {
+            const char *name = property_getName(properties[i]);
+            const char *attributes = property_getAttributes(properties[i]);
+            [report appendFormat:@"  property %@ | %s\n",
+                name ? [NSString stringWithUTF8String:name] : @"?", attributes ?: "?"];
+        }
+        if (propertyCount > propertyLimit) [report appendFormat:@"  property列表截断：共 %u 个，仅列前 %lu 个\n", propertyCount, (unsigned long)propertyLimit];
+        free(properties);
+
+        unsigned int protocolCount = 0;
+        Protocol *__unsafe_unretained *protocols = class_copyProtocolList(current, &protocolCount);
+        for (unsigned int i = 0; i < protocolCount && i < 40; i++) {
+            const char *name = protocol_getName(protocols[i]);
+            if (name) [report appendFormat:@"  protocol %@\n", [NSString stringWithUTF8String:name]];
+        }
+        free(protocols);
+    }
+}
+
+static void WXDiagAppendTableManagerDetails(NSMutableString *report, UIViewController *controller) {
+    [report appendString:@"\n========== WCTableViewManager / 表格数据源专项诊断 ==========\n"];
+    NSMutableArray<UITableView *> *tables = [NSMutableArray array];
+    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:controller.view];
+    NSUInteger visited = 0;
+    while (pending.count && visited < 300) {
+        UIView *view = pending.lastObject;
+        [pending removeLastObject];
+        visited++;
+        if ([view isKindOfClass:UITableView.class]) [tables addObject:(UITableView *)view];
+        for (UIView *subview in view.subviews) {
+            if (pending.count + visited < 300) [pending addObject:subview];
+        }
+    }
+    [report appendFormat:@"发现 UITableView 数量：%lu\n", (unsigned long)tables.count];
+    NSUInteger tableIndex = 0;
+    for (UITableView *table in tables) {
+        [report appendFormat:@"\n[Table %lu] class=%@ frame=%@ style=%ld\n",
+            (unsigned long)tableIndex++, NSStringFromClass(table.class),
+            NSStringFromCGRect(table.frame), (long)table.style];
+        id dataSource = table.dataSource;
+        id delegate = table.delegate;
+        WXDiagAppendObjectRuntimeDetails(report, dataSource, @"UITableView dataSource");
+        if (delegate != dataSource) WXDiagAppendObjectRuntimeDetails(report, delegate, @"UITableView delegate");
+        else [report appendString:@"delegate 与 dataSource 是同一对象，上方已输出。\n"];
+
+        // These are standard UITableView read APIs. No private WeChat selector
+        // is invoked; the data-source object's methods are only enumerated.
+        NSInteger sectionCount = table.numberOfSections;
+        [report appendFormat:@"section数量：%ld\n", (long)sectionCount];
+        NSInteger safeSectionCount = MIN(MAX(sectionCount, 0), 30);
+        for (NSInteger section = 0; section < safeSectionCount; section++) {
+            NSInteger rows = [table numberOfRowsInSection:section];
+            [report appendFormat:@"  section %ld rows=%ld\n", (long)section, (long)rows];
+            NSInteger safeRows = MIN(MAX(rows, 0), 80);
+            for (NSInteger row = 0; row < safeRows; row++) {
+                NSIndexPath *indexPath = [NSIndexPath indexPathForRow:row inSection:section];
+                UITableViewCell *cell = [table cellForRowAtIndexPath:indexPath];
+                if (!cell) continue;
+                NSMutableArray<NSString *> *labels = [NSMutableArray array];
+                if (cell.textLabel.text.length) [labels addObject:cell.textLabel.text];
+                if (cell.detailTextLabel.text.length) [labels addObject:cell.detailTextLabel.text];
+                if (cell.accessibilityLabel.length) [labels addObject:[NSString stringWithFormat:@"a11y=%@", cell.accessibilityLabel]];
+                [report appendFormat:@"    row %ld | %@ | cell=%@ | accessory=%ld | selection=%ld\n",
+                    (long)row, labels.count ? [labels componentsJoinedByString:@" / "] : @"(当前未实例化/无文本)",
+                    NSStringFromClass(cell.class), (long)cell.accessoryType, (long)cell.selectionStyle];
+                for (UIView *content in cell.contentView.subviews) {
+                    if (![content isKindOfClass:UIControl.class]) continue;
+                    UIControl *control = (UIControl *)content;
+                    [report appendFormat:@"      control=%@ events=%lu\n",
+                        NSStringFromClass(control.class), (unsigned long)control.allControlEvents];
+                    for (id target in control.allTargets) {
+                        NSSet<NSString *> *actions = [control actionsForTarget:target forControlEvent:UIControlEventAllEvents];
+                        [report appendFormat:@"        target=%@ actions=%@\n",
+                            NSStringFromClass([target class]), actions.allObjects];
+                    }
+                }
+            }
+            if (rows > safeRows) [report appendFormat:@"    row信息截断：该 section 共 %ld 行，仅检查前 %ld 行\n", (long)rows, (long)safeRows];
+        }
+        if (sectionCount > safeSectionCount) [report appendString:@"section信息超过30个，已截断。\n"];
+    }
+    if (visited >= 300) [report appendString:@"视图遍历达到300节点上限，已截断。\n"];
+    [report appendString:@"安全边界：未调用 WCTableViewManager 的私有方法；只枚举类元数据，并读取 UITableView 标准只读状态。\n"];
+}
+
 static NSString *WXDiagBuildReport(UIViewController *controller) {
-    NSMutableString *report = [NSMutableString stringWithString:@"WXPlugin V0.44 设置页定向只读诊断\n"];
+    NSMutableString *report = [NSMutableString stringWithString:@"WXPlugin V0.44 PATCH031 表格管理器只读诊断\n"];
     [report appendFormat:@"时间：%@\n", [NSDate date]];
     [report appendFormat:@"微信 Bundle：%@\n", NSBundle.mainBundle.bundleIdentifier ?: @"未知"];
     [report appendFormat:@"当前控制器：%@\n", NSStringFromClass(controller.class)];
@@ -200,6 +333,7 @@ static NSString *WXDiagBuildReport(UIViewController *controller) {
     [report appendFormat:@"父控制器：%@\n", controller.parentViewController ? NSStringFromClass(controller.parentViewController.class) : @"(无)"];
     WXDiagAppendControllerHierarchy(report, controller);
     WXDiagAppendMethodOrigins(report, controller.class);
+    WXDiagAppendTableManagerDetails(report, controller);
     [report appendString:@"\n========== 设置页当前可见 UI / 表格信息 ==========\n"];
     NSUInteger budget = 180;
     WXDiagAppendVisibleSettingsUI(report, controller.view, 0, &budget);
@@ -246,7 +380,7 @@ static void WXDiagPoll(void) {
 
 %ctor {
     @autoreleasepool {
-        NSLog(@"[WXPlugin] V0.44 targeted Settings diagnostic loaded; read-only observer armed");
+        NSLog(@"[WXPlugin] V0.44 PATCH031 table-manager diagnostic loaded; read-only observer armed");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WXDiagPoll();
         });
