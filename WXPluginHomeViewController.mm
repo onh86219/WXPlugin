@@ -7,6 +7,7 @@
 #import "WXLocalPreview.h"
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
+#import "WXSendTraceViewController.h"
 
 @interface WXPluginHomeViewController ()
 @property(nonatomic, strong) WXTaskStore *taskStore;
@@ -29,6 +30,7 @@
             @{ @"title": @"好友检测记录", @"detail": @"人工复核，不自动探测或发送", @"kind": @"audit" },
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
+            @{ @"title": @"发送调用诊断", @"detail": @"文字、图片、文件分阶段动态追踪（只记录元数据）", @"kind": @"sendtrace" },
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" }
         ];
         _taskStore = [WXTaskStore sharedStore];
@@ -111,6 +113,7 @@
             return @"状态：独立本地聊天存储可用；不进入微信真实聊天";
         return @"状态：本地聊天存储异常；写入应保持锁定";
     }
+    if ([kind isEqualToString:@"sendtrace"]) return @"状态：动态探针按 ABI 白名单安装；停止后不再采集，重启微信可卸载 wrapper";
     if ([kind isEqualToString:@"messageoverride"]) {
         if (!self.messageOverrideStore) return @"状态：覆盖记录存储不可用";
         WXMessageOverrideStoreStatus status = self.messageOverrideStore.status;
@@ -152,6 +155,7 @@
     else if ([kind isEqualToString:@"audit"]) { if (!self.friendStore) { [self showStoreUnavailable:@"好友检测记录"]; return; } controller = [[WXFriendAuditViewController alloc] initWithStore:self.friendStore]; }
     else if ([kind isEqualToString:@"preview"]) { if (!self.localPreviewStore) { [self showStoreUnavailable:@"本地模拟消息"]; return; } controller = [[WXLocalPreviewViewController alloc] initWithStore:self.localPreviewStore]; }
     else if ([kind isEqualToString:@"localchat"]) { if (!self.localChatStore) { [self showStoreUnavailable:@"本地聊天"]; return; } controller = [[WXLocalChatListViewController alloc] initWithStore:self.localChatStore]; }
+    else if ([kind isEqualToString:@"sendtrace"]) controller = [WXSendTraceViewController new];
     else if ([kind isEqualToString:@"messageoverride"]) { if (!self.messageOverrideStore) { [self showStoreUnavailable:@"消息显示修改"]; return; } controller = [[WXMessageOverrideViewController alloc] initWithStore:self.messageOverrideStore]; }
     if (controller) [self.navigationController pushViewController:controller animated:YES];
 }

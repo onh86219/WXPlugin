@@ -69,6 +69,13 @@ check('PATCH033 source is not stranded in wx_plugin_v1 subdirectory',
       (ROOT / 'wx_plugin_v1' / 'Tweak.xm').is_file() and
       (ROOT / 'wx_plugin_v1' / 'Tweak.xm').read_text(encoding='utf-8') == tweak)
 
+trace_source = (ROOT / 'WXSendTraceViewController.mm').read_text(encoding='utf-8') if (ROOT / 'WXSendTraceViewController.mm').is_file() else ''
+runtime_source = (ROOT / 'WXRuntime.mm').read_text(encoding='utf-8')
+check('PATCH038 trace controller is included in build', 'WXSendTraceViewController.mm' in sources and bool(trace_source))
+check('PATCH038 exposes start/stop/report controls', all(x in trace_source for x in ('开始采集文字', '开始采集图片', '开始采集文件', '停止采集', '复制诊断报告')))
+check('PATCH038 runtime has bounded typed wrappers', all(x in runtime_source for x in ('WXTraceObj3', 'WXTraceVoid3', 'WXTraceMaxHooks', 'WXTraceMaxRecords', 'method_setImplementation')))
+check('PATCH038 filters classes to WeChat app image and metadata-only recording', 'WXTraceClassBelongsToWeChat' in runtime_source and 'WXTraceObjectType' in runtime_source and 'description]' not in runtime_source)
+
 print('WXPlugin static source verification')
 print('-----------------------------------')
 for name, passed, detail in checks:
