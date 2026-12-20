@@ -1,0 +1,57 @@
+name: WXPlugin ARM64 Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wx_plugin_v1/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Theos and iPhoneOS SDK
+        uses: beerpiss/theos-action@v1
+        with:
+          cache: true
+
+      - name: Verify source and build environment
+        working-directory: wx_plugin_v1
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          chmod +x scripts/check-build-env.sh
+          ./scripts/check-build-env.sh
+          python3 scripts/verify-source.py
+          make clean
+
+      - name: Build ARM64 package
+        working-directory: wx_plugin_v1
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          make package FINALPACKAGE=1
+          test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          mkdir -p ../build-output
+          cp packages/*.deb ../build-output/
+          find .theos -type f -name 'WXPlugin.dylib' -exec cp {} ../build-output/WXPlugin.dylib \\;
+          test -s ../build-output/WXPlugin.dylib
+          file ../build-output/WXPlugin.dylib
+          lipo -info ../build-output/WXPlugin.dylib
+
+      - name: Upload verified build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: WXPlugin-ARM64-${{ github.run_number }}
+          path: build-output/*
+          if-no-files-found: error
+          retention-days: 7
