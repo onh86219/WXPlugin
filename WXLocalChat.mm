@@ -486,6 +486,7 @@ static NSError *WXLocalChatError(NSInteger code, NSString *message) {
 }
 - (void)viewDidLoad {
     [super viewDidLoad]; self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(addConversation)];
+    self.navigationItem.leftItemsSupplementBackButton = YES;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"总开关" style:UIBarButtonItemStylePlain target:self action:@selector(toggleGlobal)];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
