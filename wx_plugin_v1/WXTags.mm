@@ -18,8 +18,10 @@
     // CFBoolean is an NSNumber subclass; YES/NO must not become tag IDs 1/0.
     if (CFGetTypeID((__bridge CFTypeRef)candidate) == CFBooleanGetTypeID()) return NO;
     if (CFNumberIsFloatType((__bridge CFNumberRef)candidate)) return NO;
-    long double value = [(NSNumber *)candidate longDoubleValue];
-    return isfinite((double)value) && value >= 0.0L && value <= (long double)UINT32_MAX;
+    // NSNumber exposes doubleValue (not longDoubleValue). All uint32_t values
+    // are represented exactly by IEEE-754 double, so this range check is safe.
+    double value = [(NSNumber *)candidate doubleValue];
+    return isfinite(value) && value >= 0.0 && value <= (double)UINT32_MAX;
 }
 
 + (NSArray<NSNumber *> *)mergedNumericTagIDs:(NSArray *)existing with:(NSArray *)additional {
