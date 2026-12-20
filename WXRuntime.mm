@@ -44,7 +44,7 @@ static IMP WXTraceOriginalFor(id receiver, SEL selector) {
     IMP found = NULL;
     for (Class current = cls; current && !found; current = class_getSuperclass(current)) {
         NSValue *value = WXTraceOriginals[WXTraceKey(current, selector)];
-        if (value) found = (IMP)value.pointerValue;
+        if (value) [value getValue:&found];
     }
     [WXTraceLock unlock];
     return found;
@@ -203,7 +203,7 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
             if (!original) continue;
             NSString *key = WXTraceKey(cls, selector);
             [WXTraceLock lock];
-            WXTraceOriginals[key] = [NSValue valueWithPointer:original];
+            WXTraceOriginals[key] = [NSValue valueWithBytes:&original objCType:@encode(IMP)];
             [WXTraceLock unlock];
             method_setImplementation(method, wrapper);
             WXTraceHookCount++;
