@@ -55,6 +55,20 @@ check('Theos tweak target and package filter filename align', bool(re.search(r'^
 check('Deployment target is explicitly iOS 15.0 or newer', bool(re.search(r'^TARGET\s*=\s*iphone:clang:[^:]+:15\.0\s*$', makefile, re.M)))
 check('Build environment script exists and is executable', (ROOT / 'scripts/check-build-env.sh').is_file() and (ROOT / 'scripts/check-build-env.sh').stat().st_mode & 0o111)
 
+# The build consumes the repository-root Tweak.xm. Guard against accidentally
+# compiling an old diagnostic copy while a newer implementation sits in a subfolder.
+tweak = (ROOT / 'Tweak.xm').read_text(encoding='utf-8')
+check('Build entry is PATCH033 settings integration, not PATCH032 diagnostics',
+      '%hook NewSettingViewController' in tweak and
+      'WXPresentPluginHomeFromViewController(self)' in tweak and
+      'WXDiagPoll' not in tweak and 'WXDiagBuildReport' not in tweak)
+check('Settings entry action and home presenter are both wired',
+      '%new' in tweak and 'wxplugin_openHome' in tweak and
+      'WXPresentPluginHomeFromViewController' in tweak)
+check('PATCH033 source is not stranded in wx_plugin_v1 subdirectory',
+      (ROOT / 'wx_plugin_v1' / 'Tweak.xm').is_file() and
+      (ROOT / 'wx_plugin_v1' / 'Tweak.xm').read_text(encoding='utf-8') == tweak)
+
 print('WXPlugin static source verification')
 print('-----------------------------------')
 for name, passed, detail in checks:
