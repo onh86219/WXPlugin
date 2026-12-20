@@ -2,6 +2,7 @@
 #import "WXRuntime.h"
 #import <objc/runtime.h>
 #include <string.h>
+#include <stdlib.h>
 
 @implementation WXContacts
 + (id)allContactUserNamesRaw {
@@ -349,16 +350,16 @@
     if(!classes){[lines addObject:@"无法分配运行时类列表缓冲区。"];return lines.copy;}
     int actual=objc_getClassList(classes,capacity);
     NSUInteger classCount=0, methodCountTotal=0;
-    for(int i=0;i<MIN(actual,capacity)&&classCount<80&&methodCountTotal<900;i++){
+    for(int i=0;i<MIN(actual,capacity)&&classCount < 80&&methodCountTotal < 900;i++){
         const char *rawName=class_getName(classes[i]); if(!rawName) continue;
         NSString *className=[NSString stringWithUTF8String:rawName], *lower=className.lowercaseString;
         BOOL match=[lower containsString:@"avatar"]||[lower containsString:@"headimage"]||[lower containsString:@"headimg"]||[lower containsString:@"imagecache"]||[lower containsString:@"image_manager"]||[lower containsString:@"imagemanager"]||[lower containsString:@"photo"]||[lower containsString:@"portrait"];
         if(!match) continue;
         classCount++; [lines addObject:[NSString stringWithFormat:@"头像/图片候选运行时类：%@",className]];
-        for(NSUInteger kind=0;kind<2&&methodCountTotal<900;kind++){
+        for(NSUInteger kind=0;kind<2&&methodCountTotal < 900;kind++){
             Class target=kind==0?classes[i]:object_getClass(classes[i]);
             unsigned int count=0; Method *methods=class_copyMethodList(target,&count); NSUInteger perClass=0;
-            for(unsigned int j=0;j<count&&perClass<16&&methodCountTotal<900;j++){
+            for(unsigned int j=0;j<count&&perClass<16&&methodCountTotal < 900;j++){
                 NSString *sel=NSStringFromSelector(method_getName(methods[j])), *low=sel.lowercaseString;
                 if(!([low containsString:@"avatar"]||[low containsString:@"head"]||[low containsString:@"image"]||[low containsString:@"photo"]||[low containsString:@"portrait"]||[low containsString:@"thumb"])) continue;
                 const char *abi=method_getTypeEncoding(methods[j]);
