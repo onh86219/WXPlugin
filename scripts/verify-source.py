@@ -72,11 +72,16 @@ check('PATCH033 source is not stranded in wx_plugin_v1 subdirectory',
 trace_source = (ROOT / 'WXSendTraceViewController.mm').read_text(encoding='utf-8') if (ROOT / 'WXSendTraceViewController.mm').is_file() else ''
 runtime_source = (ROOT / 'WXRuntime.mm').read_text(encoding='utf-8')
 check('PATCH038 trace controller is included in build', 'WXSendTraceViewController.mm' in sources and bool(trace_source))
-check('PATCH038 exposes start/stop/report controls', all(x in trace_source for x in ('开始采集文字', '开始采集图片', '开始采集文件', '停止采集', '复制诊断报告')))
+check('PATCH039 exposes five direct/forward trace scenarios', all(x in trace_source for x in ('开始采集文字', '开始采集图片', '开始采集文件', '开始采集转发图片', '开始采集转发文件', '停止采集', '复制诊断报告')))
 check('PATCH038 runtime has bounded typed wrappers', all(x in runtime_source for x in ('WXTraceObj3', 'WXTraceVoid3', 'WXTraceMaxHooks', 'WXTraceMaxRecords', 'method_setImplementation')))
 check('PATCH038 filters classes to WeChat app image and metadata-only recording', 'WXTraceClassBelongsToWeChat' in runtime_source and 'WXTraceObjectType' in runtime_source and 'description]' not in runtime_source)
 check('PATCH038 prioritizes message/send classes over storage classes', 'WXTraceClassPriority' in runtime_source and 'WXTraceMethodPriority' in runtime_source and 'sortUsingComparator' in runtime_source and 'storage' in runtime_source.lower() and 'lsm' in runtime_source.lower())
 check('PATCH038 prevents one hot method from filling the report', 'WXTraceMaxRecordsPerMethod' in runtime_source and 'WXTraceMethodCounts' in runtime_source and 'WXTraceSuppressedRecords' in runtime_source)
+
+check('PATCH039 supports five trace stages and labels', 'stage > 5' in runtime_source and '转发图片' in runtime_source and '转发文件' in runtime_source)
+check('PATCH039 read-only ABI inventory is ranked and bounded', '候选类 %lu、方法 %lu' in runtime_source and 'method_getTypeEncoding' in runtime_source and '仅枚举签名，不调用方法、不安装这些未知 ABI 的 Hook' in runtime_source)
+check('PATCH039 exposes full ABI components', '返回类型=%@' in runtime_source and '显式参数数=%u' in runtime_source and '参数类型=[%@]' in runtime_source)
+check('PATCH039 documents forwarding via File Transfer Assistant', '文件传输助手' in trace_source)
 
 print('WXPlugin static source verification')
 print('-----------------------------------')

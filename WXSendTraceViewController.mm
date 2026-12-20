@@ -26,9 +26,9 @@
     intro.numberOfLines = 0;
     intro.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     intro.textColor = UIColor.secondaryLabelColor;
-    intro.text = @"请使用测试联系人。每次只采集一种类型：选择阶段并开始，在微信聊天中手动发送一条对应内容，再返回本页停止。切换到聊天页面不会中断采集；仅追踪微信主程序中 ABI 可安全转发的候选实例方法。";
+    intro.text = @"请使用测试联系人。每次只采集一种场景：开始后到聊天中手动完成一条操作，再返回停止。转发图片/文件时，请从文件传输助手中长按已有内容并转发给测试联系人。切换页面不会中断采集。动态 Hook 仅限 ABI 可安全转发的方法；其余方法只读枚举签名，不会调用或 Hook。";
     [stack addArrangedSubview:intro];
-    for (NSArray *item in @[@[@"开始采集文字", @"1"], @[@"开始采集图片", @"2"], @[@"开始采集文件", @"3"]]) {
+    for (NSArray *item in @[@[@"开始采集文字", @"1"], @[@"开始采集图片", @"2"], @[@"开始采集文件", @"3"], @[@"开始采集转发图片", @"4"], @[@"开始采集转发文件", @"5"]]) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         [button setTitle:item[0] forState:UIControlStateNormal];
         button.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];

@@ -68,7 +68,7 @@ static void WXTraceRecord(id receiver, SEL selector, NSArray *arguments, NSStrin
     const char *rawSelector = selector ? sel_getName(selector) : NULL;
     NSMutableArray *types = [NSMutableArray arrayWithCapacity:arguments.count];
     for (id value in arguments) [types addObject:WXTraceObjectType(value)];
-    NSString *stageName = stage == 1 ? @"文字" : (stage == 2 ? @"图片" : @"文件");
+    NSString *stageName = stage == 1 ? @"文字" : (stage == 2 ? @"图片" : (stage == 3 ? @"文件" : (stage == 4 ? @"转发图片" : @"转发文件")));
     NSString *methodKey = [NSString stringWithFormat:@"%ld|%p|%p", (long)stage, cls, selector];
     [WXTraceLock lock];
     if (WXTraceStage != stage || WXTraceRecords.count >= WXTraceMaxRecords) {
@@ -358,43 +358,124 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     Class *classes = (Class *)calloc((size_t)capacity, sizeof(Class));
     if (!classes) return @[@"无法分配运行时诊断缓冲区。"];
     int actual = objc_getClassList(classes, capacity);
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    NSUInteger matchedClasses = 0, emittedMethods = 0;
-    NSSet *classTerms = [NSSet setWithArray:@[@"message", @"msg", @"chat", @"send", @"media", @"file", @"upload", @"session", @"conversation"]];
-    NSSet *methodTerms = [NSSet setWithArray:@[@"send", @"addmsg", @"message", @"upload", @"attach", @"file", @"forward", @"enqueue", @"prepare", @"transfer"]];
-    for (int i = 0; i < MIN(actual, capacity) && matchedClasses < 160 && lines.count < 1400; i++) {
+    NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+    NSSet *classTerms = [NSSet setWithArray:@[@"message", @"msg", @"chat", @"send", @"media", @"file", @"upload", @"session", @"conversation", @"forward", @"attach", @"transfer"]];
+    NSSet *methodTerms = [NSSet setWithArray:@[@"send", @"addmsg", @"message", @"upload", @"attach", @"file", @"forward", @"enqueue", @"prepare", @"transfer", @"commit", @"complete", @"callback", @"finish", @"success", @"failure", @"progress"]];
+    NSSet *storageTerms = [NSSet setWithArray:@[@"lsm", @"storage", @"database", @"sqlite", @"cache"]];
+    for (int i = 0; i < MIN(actual, capacity); i++) {
         Class cls = classes[i];
         if (!WXTraceClassBelongsToWeChat(cls)) continue;
         const char *rawName = class_getName(cls);
         if (!rawName) continue;
         NSString *className = [NSString stringWithUTF8String:rawName];
-        BOOL match = NO; for (NSString *term in classTerms) if ([className.lowercaseString containsString:term]) { match = YES; break; }
+        NSString *lower = className.lowercaseString;
+        BOOL match = NO;
+        for (NSString *term in classTerms) if ([lower containsString:term]) { match = YES; break; }
         if (!match) continue;
-        matchedClasses++; [lines addObject:[NSString stringWithFormat:@"类：%@", className]];
-        for (NSUInteger kind = 0; kind < 2 && lines.count < 1400; kind++) {
+        BOOL storage = NO;
+        for (NSString *term in storageTerms) if ([lower containsString:term]) { storage = YES; break; }
+        if (storage) continue;
+        NSInteger priority = 0;
+        if (!storage) {
+            if ([lower containsString:@"forward"]) priority = 100;
+            else if ([lower containsString:@"send"]) priority = 95;
+            else if ([lower containsString:@"message"]) priority = 90;
+            else if ([lower containsString:@"chat"]) priority = 80;
+            else if ([lower containsString:@"media"]) priority = 70;
+            else if ([lower containsString:@"file"] || [lower containsString:@"attach"]) priority = 65;
+            else priority = 50;
+        }
+        [candidates addObject:@{@"class": [NSValue valueWithPointer:(const void *)cls],
+                                @"name": className, @"priority": @(priority)}];
+    }
+    [candidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"priority"] compare:a[@"priority"]];
+    }];
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSUInteger emittedClasses = 0, emittedMethods = 0;
+    for (NSDictionary *candidate in candidates) {
+        if (emittedClasses >= 240 || lines.count >= 1800) break;
+        Class cls = (Class)[candidate[@"class"] pointerValue];
+        NSString *className = candidate[@"name"];
+        NSString *lower = className.lowercaseString;
+        NSString *category = @"消息/会话";
+        if ([lower containsString:@"forward"]) category = @"转发";
+        else if ([lower containsString:@"send"]) category = @"发送";
+        else if ([lower containsString:@"media"] || [lower containsString:@"image"]) category = @"图片/媒体";
+        else if ([lower containsString:@"file"] || [lower containsString:@"attach"]) category = @"文件/附件";
+        else if ([lower containsString:@"callback"] || [lower containsString:@"complete"]) category = @"回调/状态";
+        [lines addObject:[NSString stringWithFormat:@"[%@] 类：%@", category, className]];
+        emittedClasses++;
+        for (NSUInteger kind = 0; kind < 2 && lines.count < 1800; kind++) {
             Class methodClass = kind == 0 ? cls : object_getClass(cls);
-            unsigned int count = 0; Method *methods = class_copyMethodList(methodClass, &count);
-            NSUInteger emitted = 0;
-            for (unsigned int j = 0; j < count && emitted < 24 && lines.count < 1400; j++) {
-                SEL selector = method_getName(methods[j]); const char *raw = sel_getName(selector);
+            unsigned int count = 0;
+            Method *methods = class_copyMethodList(methodClass, &count);
+            NSMutableArray<NSDictionary *> *methodCandidates = [NSMutableArray array];
+            for (unsigned int j = 0; j < count; j++) {
+                Method method = methods[j];
+                SEL selector = method_getName(method);
+                const char *raw = sel_getName(selector);
                 if (!raw) continue;
-                NSString *name = [NSString stringWithUTF8String:raw]; BOOL methodMatch = NO;
-                for (NSString *term in methodTerms) if ([name.lowercaseString containsString:term]) { methodMatch = YES; break; }
+                NSString *name = [NSString stringWithUTF8String:raw];
+                NSString *methodLower = name.lowercaseString;
+                BOOL methodMatch = NO;
+                for (NSString *term in methodTerms) if ([methodLower containsString:term]) { methodMatch = YES; break; }
                 if (!methodMatch) continue;
-                const char *encoding = method_getTypeEncoding(methods[j]);
-                [lines addObject:[NSString stringWithFormat:@"  %@方法 %@ | ABI=%@", kind == 0 ? @"实例" : @"类", name, encoding ? [NSString stringWithUTF8String:encoding] : @"?"]];
-                emitted++; emittedMethods++;
+                BOOL noisy = NO;
+                for (NSString *term in @[@"tryload", @"loadfrom", @"read", @"compact", @"cache", @"cleanup", @"remove", @"delete"]) {
+                    if ([methodLower containsString:term]) { noisy = YES; break; }
+                }
+                NSInteger methodPriority = 0;
+                if (!noisy) {
+                    if ([methodLower containsString:@"forward"]) methodPriority = 100;
+                    else if ([methodLower containsString:@"send"]) methodPriority = 95;
+                    else if ([methodLower containsString:@"upload"]) methodPriority = 90;
+                    else if ([methodLower containsString:@"attach"] || [methodLower containsString:@"file"]) methodPriority = 80;
+                    else if ([methodLower containsString:@"complete"] || [methodLower containsString:@"callback"] ||
+                             [methodLower containsString:@"success"] || [methodLower containsString:@"failure"]) methodPriority = 70;
+                    else methodPriority = 50;
+                }
+                if (methodPriority == 0) continue;
+                [methodCandidates addObject:@{@"method": [NSValue valueWithPointer:(const void *)method],
+                                              @"name": name, @"priority": @(methodPriority)}];
+            }
+            [methodCandidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                return [b[@"priority"] compare:a[@"priority"]];
+            }];
+            NSUInteger perClass = 0;
+            for (NSDictionary *entry in methodCandidates) {
+                if (perClass >= 32 || lines.count >= 1800) break;
+                Method method = (Method)[entry[@"method"] pointerValue];
+                const char *encoding = method_getTypeEncoding(method);
+                char *returnType = method_copyReturnType(method);
+                NSMutableArray<NSString *> *argumentTypes = [NSMutableArray array];
+                unsigned int argumentCount = method_getNumberOfArguments(method);
+                for (unsigned int arg = 2; arg < argumentCount; arg++) {
+                    char *argumentType = method_copyArgumentType(method, arg);
+                    [argumentTypes addObject:argumentType ? [NSString stringWithUTF8String:argumentType] : @"?"];
+                    free(argumentType);
+                }
+                [lines addObject:[NSString stringWithFormat:@"  %@方法 %@ | ABI=%@ | 返回类型=%@ | 显式参数数=%u | 参数类型=[%@]",
+                    kind == 0 ? @"实例" : @"类", entry[@"name"],
+                    encoding ? [NSString stringWithUTF8String:encoding] : @"?",
+                    returnType ? [NSString stringWithUTF8String:returnType] : @"?",
+                    argumentCount >= 2 ? argumentCount - 2 : 0,
+                    argumentTypes.count ? [argumentTypes componentsJoinedByString:@", "] : @"无"]];
+                free(returnType);
+                perClass++;
+                emittedMethods++;
             }
             free(methods);
         }
     }
     free(classes);
-    [lines insertObject:[NSString stringWithFormat:@"微信主程序只读枚举：匹配类 %lu、方法 %lu；不会调用方法或读取消息内容。", (unsigned long)matchedClasses, (unsigned long)emittedMethods] atIndex:0];
+    [lines insertObject:[NSString stringWithFormat:@"微信主程序只读 ABI 枚举：候选类 %lu、方法 %lu；按发送/转发/媒体/附件/回调优先排序。仅枚举签名，不调用方法、不安装这些未知 ABI 的 Hook。", (unsigned long)emittedClasses, (unsigned long)emittedMethods] atIndex:0];
+    [lines addObject:@"隐私边界：不读取参数值、聊天正文、联系人资料、媒体内容、文件路径或 URL。"];
     return [lines copy];
 }
 
 + (NSString *)startMessageSendTraceForStage:(NSInteger)stage {
-    if (stage < 1 || stage > 3) return @"阶段参数无效；未启动采集。";
+    if (stage < 1 || stage > 5) return @"阶段参数无效；未启动采集。";
     NSUInteger hooks = WXTraceInstallSafeHooks();
     [WXTraceLock lock];
     if (WXTraceRecords.count >= WXTraceMaxRecords) {
@@ -403,7 +484,7 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     }
     __atomic_store_n(&WXTraceStage, (int)stage, __ATOMIC_RELAXED);
     [WXTraceLock unlock];
-    NSString *label = stage == 1 ? @"文字" : (stage == 2 ? @"图片" : @"文件");
+    NSString *label = stage == 1 ? @"文字" : (stage == 2 ? @"图片" : (stage == 3 ? @"文件" : (stage == 4 ? @"转发图片" : @"转发文件")));
     return [NSString stringWithFormat:@"已开启%@阶段采集。安全 Hook 安装数：%lu。现在请到测试聊天中手动发送一条%@，完成后返回本页点击“停止采集”。只记录方法元数据，不记录内容。", label, (unsigned long)hooks, label];
 }
 
@@ -418,7 +499,7 @@ static NSUInteger WXTraceInstallSafeHooks(void) {
     BOOL attempted = WXTraceInstallAttempted;
     NSUInteger suppressed = WXTraceSuppressedRecords;
     [WXTraceLock unlock];
-    NSMutableString *report = [NSMutableString stringWithFormat:@"WXPlugin PATCH038 动态发送调用诊断\n状态：%@\n安全 Hook 数：%lu\n记录数：%lu\n记录上限：%lu\n\n",
+    NSMutableString *report = [NSMutableString stringWithFormat:@"WXPlugin PATCH039 动态发送与转发调用诊断\n状态：%@\n安全 Hook 数：%lu\n记录数：%lu\n记录上限：%lu\n\n",
         (__atomic_load_n(&WXTraceStage, __ATOMIC_RELAXED) == 0 ? @"已停止（wrapper 仍转发原实现，不再采集；重启微信可彻底清理）" : @"采集中"),
         (unsigned long)hooks, (unsigned long)records.count, (unsigned long)WXTraceMaxRecords];
     if (!attempted) [report appendString:@"尚未安装探针。\n"];

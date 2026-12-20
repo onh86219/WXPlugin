@@ -5,7 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSString *> *)settingsClassDiagnostics;
 /// Read-only inventory of loaded message/chat/file-related classes and method ABIs.
 + (NSArray<NSString *> *)messageSendDiagnostics;
-/// Starts a bounded, metadata-only trace for stage: 1=text, 2=image, 3=file.
+/// Starts a bounded, metadata-only trace for stage: 1=text, 2=image, 3=file, 4=forwarded image, 5=forwarded file.
 + (NSString *)startMessageSendTraceForStage:(NSInteger)stage;
 /// Stops collection. Installed wrappers remain inactive and forward to original IMPs.
 + (void)stopMessageSendTrace;
