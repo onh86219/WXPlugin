@@ -203,6 +203,7 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像观察报告" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarNaturalTrace]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像加载链路观察（PATCH045，只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarPipelineTrace]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像链路报告（PATCH045）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarPipelineTrace]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"PATCH046 头像图片加载接口枚举（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactAvatarImagePipelineDiagnostics]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
@@ -240,6 +241,19 @@
     NSString *report = [WXRuntime stopContactAvatarPipelineTraceAndReport];
     UIPasteboard.generalPasteboard.string = report;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH045 观察已停止并复制" message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回聊天窗口。",(unsigned long)[report componentsSeparatedByString:@"\n"].count] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+
+- (void)runContactAvatarImagePipelineDiagnostics {
+    NSArray<NSString *> *lines = [WXRuntime contactAvatarImagePipelineDiagnostics];
+    NSString *report = [lines componentsJoinedByString:@"\n"];
+    if (!report.length) report = @"诊断没有返回内容。";
+    UIPasteboard.generalPasteboard.string = report;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH046 只读枚举完成"
+        message:[NSString stringWithFormat:@"共 %lu 行，报告已复制到剪贴板。请回到聊天窗口粘贴给我。\n\n本次只枚举微信主程序中头像/图片相关类、方法名和 ABI，不调用未知方法、不安装 Hook、不下载图片、不读取联系人资料。", (unsigned long)lines.count]
+        preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }

@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)stopContactAvatarNaturalTraceAndReport;
 + (NSString *)startContactAvatarPipelineTrace;
 + (NSString *)stopContactAvatarPipelineTraceAndReport;
+/// Read-only inventory of WeChat avatar/image pipeline classes and method ABIs.
++ (NSArray<NSString *> *)contactAvatarImagePipelineDiagnostics;
 + (nullable id)serviceNamed:(NSString *)className;
 /// Invokes only object-returning methods whose explicit arguments are objects.
 + (nullable id)invokeObject:(nullable id)target selectorName:(NSString *)selectorName arguments:(NSArray *)arguments;

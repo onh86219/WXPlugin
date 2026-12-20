@@ -833,6 +833,130 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
     return report;
 }
 
+
++ (NSArray<NSString *> *)contactAvatarImagePipelineDiagnostics {
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    int capacity = objc_getClassList(NULL, 0);
+    if (capacity <= 0) return @[@"运行时类列表暂不可用；未执行任何调用或 Hook。"];
+    Class *classes = (Class *)calloc((size_t)capacity, sizeof(Class));
+    if (!classes) return @[@"无法分配运行时类列表缓冲区；未执行任何调用或 Hook。"];
+    int actual = objc_getClassList(classes, capacity);
+
+    NSSet<NSString *> *classTerms = [NSSet setWithArray:@[
+        @"image", @"avatar", @"headimg", @"headimage", @"photo",
+        @"portrait", @"thumb", @"picture", @"media", @"imageloader",
+        @"download", @"resource"
+    ]];
+    NSSet<NSString *> *methodTerms = [NSSet setWithArray:@[
+        @"image", @"avatar", @"head", @"photo", @"thumb", @"portrait",
+        @"bitmap", @"decode", @"download", @"fetch", @"load",
+        @"cache", @"resource", @"round", @"crop", @"transform",
+        @"resize", @"scale", @"contents"
+    ]];
+
+    NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+    for (int i = 0; i < MIN(actual, capacity); i++) {
+        Class cls = classes[i];
+        if (!WXTraceClassBelongsToWeChat(cls)) continue;
+        const char *rawName = class_getName(cls);
+        if (!rawName) continue;
+        NSString *className = [NSString stringWithUTF8String:rawName];
+        NSString *lower = className.lowercaseString;
+        NSInteger priority = 0;
+        for (NSString *term in classTerms) {
+            if ([lower containsString:term]) {
+                priority = 50;
+                if ([lower containsString:@"avatar"] || [lower containsString:@"headimg"] ||
+                    [lower containsString:@"headimage"]) priority = 100;
+                else if ([lower containsString:@"imageloader"] ||
+                         [lower containsString:@"imagecache"] ||
+                         [lower containsString:@"imagemanager"]) priority = 90;
+                else if ([lower containsString:@"image"] || [lower containsString:@"photo"]) priority = 70;
+                break;
+            }
+        }
+        if (priority == 0) continue;
+        [candidates addObject:@{@"class":[NSValue valueWithPointer:(const void *)cls],
+                                @"name":className, @"priority":@(priority)}];
+    }
+    [candidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        NSComparisonResult rank = [b[@"priority"] compare:a[@"priority"]];
+        return rank == NSOrderedSame ? [a[@"name"] compare:b[@"name"]] : rank;
+    }];
+
+    NSUInteger emittedClasses = 0, emittedMethods = 0;
+    for (NSDictionary *candidate in candidates) {
+        if (emittedClasses >= 100 || lines.count >= 1400) break;
+        Class cls = (Class)[candidate[@"class"] pointerValue];
+        NSString *className = candidate[@"name"];
+        [lines addObject:[NSString stringWithFormat:@"候选类：%@ | 优先级=%@", className, candidate[@"priority"]]];
+        emittedClasses++;
+        for (NSUInteger kind = 0; kind < 2 && lines.count < 1400; kind++) {
+            Class methodClass = kind == 0 ? cls : object_getClass(cls);
+            unsigned int methodCount = 0;
+            Method *methods = class_copyMethodList(methodClass, &methodCount);
+            NSMutableArray<NSDictionary *> *methodCandidates = [NSMutableArray array];
+            for (unsigned int j = 0; j < methodCount; j++) {
+                Method method = methods[j];
+                const char *rawSelector = sel_getName(method_getName(method));
+                if (!rawSelector) continue;
+                NSString *selectorName = [NSString stringWithUTF8String:rawSelector];
+                NSString *lower = selectorName.lowercaseString;
+                NSInteger priority = 0;
+                for (NSString *term in methodTerms) {
+                    if ([lower containsString:term]) {
+                        priority = 30;
+                        if ([lower containsString:@"avatar"] || [lower containsString:@"head"]) priority = 90;
+                        else if ([lower containsString:@"download"] || [lower containsString:@"decode"] ||
+                                 [lower containsString:@"fetch"]) priority = 80;
+                        else if ([lower containsString:@"image"] || [lower containsString:@"photo"]) priority = 70;
+                        else if ([lower containsString:@"cache"] || [lower containsString:@"load"]) priority = 50;
+                        break;
+                    }
+                }
+                if (!priority) continue;
+                [methodCandidates addObject:@{@"method":[NSValue valueWithPointer:(const void *)method],
+                                              @"name":selectorName, @"priority":@(priority)}];
+            }
+            [methodCandidates sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                NSComparisonResult rank = [b[@"priority"] compare:a[@"priority"]];
+                return rank == NSOrderedSame ? [a[@"name"] compare:b[@"name"]] : rank;
+            }];
+            NSUInteger perClass = 0;
+            for (NSDictionary *entry in methodCandidates) {
+                if (perClass >= 24 || lines.count >= 1400) break;
+                Method method = (Method)[entry[@"method"] pointerValue];
+                const char *encoding = method_getTypeEncoding(method);
+                char *returnType = method_copyReturnType(method);
+                NSMutableArray<NSString *> *argumentTypes = [NSMutableArray array];
+                unsigned int argumentCount = method_getNumberOfArguments(method);
+                for (unsigned int arg = 2; arg < argumentCount; arg++) {
+                    char *argumentType = method_copyArgumentType(method, arg);
+                    [argumentTypes addObject:argumentType ? [NSString stringWithUTF8String:argumentType] : @"?"];
+                    free(argumentType);
+                }
+                [lines addObject:[NSString stringWithFormat:@"  %@方法 %@ | ABI=%@ | 返回=%@ | 参数数=%u | 参数类型=[%@]",
+                    kind == 0 ? @"实例" : @"类", entry[@"name"],
+                    encoding ? [NSString stringWithUTF8String:encoding] : @"?",
+                    returnType ? [NSString stringWithUTF8String:returnType] : @"?",
+                    argumentCount >= 2 ? argumentCount - 2 : 0,
+                    argumentTypes.count ? [argumentTypes componentsJoinedByString:@", "] : @"无"]];
+                free(returnType);
+                perClass++;
+                emittedMethods++;
+            }
+            free(methods);
+        }
+    }
+    free(classes);
+    [lines insertObject:[NSString stringWithFormat:
+        @"WXPlugin PATCH046 头像图片加载接口只读枚举\n微信主程序候选类：%lu；候选方法：%lu；最多100类、每类每种方法24项。仅枚举类名、方法名和 ABI，不调用方法、不安装 Hook。",
+        (unsigned long)emittedClasses, (unsigned long)emittedMethods] atIndex:0];
+    [lines addObject:@"隐私边界：不读取头像 URL、参数值、联系人资料、图片内容、文件路径或对象 description；不下载图片、不修改微信行为。"];
+    [lines addObject:@"说明：这是静态运行时结构清单，不代表这些方法一定在当前通讯录路径中被调用；需结合 PATCH045 的自然调用结果筛选下一轮观察目标。"];
+    return lines.copy;
+}
+
 + (id)serviceNamed:(NSString *)className {
     if (![className isKindOfClass:NSString.class] || className.length == 0) return nil;
     @try {

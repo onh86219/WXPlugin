@@ -129,6 +129,21 @@ tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
 composer_source = (ROOT / 'WXTaskComposerViewController.mm').read_text(encoding='utf-8')
 list_source = (ROOT / 'WXTaskListViewController.mm').read_text(encoding='utf-8')
+
+check('PATCH046 exposes bounded read-only WeChat avatar/image pipeline ABI inventory',
+      'contactAvatarImagePipelineDiagnostics' in runtime_header and
+      'contactAvatarImagePipelineDiagnostics' in runtime_source and
+      'PATCH046 头像图片加载接口只读枚举' in runtime_source and
+      'WXTraceClassBelongsToWeChat(cls)' in runtime_source and
+      'emittedClasses >= 100' in runtime_source and
+      'perClass >= 24' in runtime_source and
+      'method_getTypeEncoding(method)' in runtime_source and
+      '不调用方法、不安装 Hook' in runtime_source and
+      'PATCH046 头像图片加载接口枚举（只读）' in (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8'))
+check('PATCH046 inventory does not read runtime values or media contents',
+      '不读取头像 URL、参数值、联系人资料、图片内容、文件路径' in runtime_source and
+      '不下载图片、不修改微信行为' in runtime_source)
+
 check('PATCH041 adds required task names with backward-compatible archive fallback',
       'taskName' in tasks_header and 'forKey:@"taskName"' in tasks_source and
       '历史任务（请编辑名称）' in tasks_source and 'Task name is required' in tasks_source and
