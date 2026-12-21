@@ -6,6 +6,8 @@
 #import "WXLocalPreview.h"
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
+#import <objc/runtime.h>
+#import <stdlib.h>
 
 @interface WXPluginHomeViewController ()
 @property(nonatomic, strong) WXTaskStore *taskStore;
@@ -27,7 +29,8 @@
             @{ @"title": @"好友检测记录", @"detail": @"人工复核，不自动探测或发送", @"kind": @"audit" },
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
-            @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" }
+            @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
+            @{ @"title": @"微信发送接口检查", @"detail": @"只读枚举 SendMessage 类结构；不调用方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
         _taskStoreHealthStatus = @"状态：尚未检查任务归档";
@@ -69,12 +72,102 @@
     [self.tableView reloadData];
 }
 
+- (NSString *)sendMessageRuntimeReadOnlyReport {
+    NSMutableString *report = [NSMutableString stringWithString:
+        @"WXPlugin PATCH056 SendMessage 运行时只读检查\n"
+         "仅枚举 SendMessage 类及父类的方法名、ABI、属性和成员变量类型；"
+         "不调用任何微信方法，不读取成员变量值，不读取消息正文/联系人/媒体内容，不安装 Hook。\n\n"];
+    Class current = NSClassFromString(@"SendMessage");
+    if (!current) {
+        [report appendString:@"运行时未找到 SendMessage 类。请先在微信内打开一次消息发送界面后再检查。\n"];
+        return report;
+    }
+
+    NSArray<NSString *> *keywords = @[@"send", @"message", @"upload", @"file", @"image",
+        @"forward", @"callback", @"success", @"fail", @"progress", @"cancel",
+        @"retry", @"prepare", @"execute", @"start", @"finish", @"complete", @"enqueue"];
+    NSUInteger totalShown = 0;
+    NSUInteger depth = 0;
+    while (current && current != NSObject.class && depth < 8) {
+        [report appendFormat:@"类：%@ | 父类：%@\n", NSStringFromClass(current),
+            class_getSuperclass(current) ? NSStringFromClass(class_getSuperclass(current)) : @"(none)"];
+
+        unsigned int propertyCount = 0;
+        objc_property_t *properties = class_copyPropertyList(current, &propertyCount);
+        NSUInteger propertyShown = 0;
+        for (unsigned int i = 0; i < propertyCount && propertyShown < 40; i++) {
+            const char *name = property_getName(properties[i]);
+            const char *attrs = property_getAttributes(properties[i]);
+            [report appendFormat:@"  property %@ | %s\n",
+                name ? [NSString stringWithUTF8String:name] : @"(unknown)", attrs ?: ""];
+            propertyShown++;
+        }
+        free(properties);
+        if (propertyCount == 0) [report appendString:@"  properties: none declared\n"];
+
+        unsigned int ivarCount = 0;
+        Ivar *ivars = class_copyIvarList(current, &ivarCount);
+        NSUInteger ivarShown = 0;
+        for (unsigned int i = 0; i < ivarCount && ivarShown < 40; i++) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *type = ivar_getTypeEncoding(ivars[i]);
+            [report appendFormat:@"  ivar %@ | %s\n",
+                name ? [NSString stringWithUTF8String:name] : @"(unknown)", type ?: ""];
+            ivarShown++;
+        }
+        free(ivars);
+        if (ivarCount == 0) [report appendString:@"  ivars: none declared\n"];
+
+        for (NSUInteger kind = 0; kind < 2; kind++) {
+            Class target = kind == 0 ? current : object_getClass(current);
+            unsigned int methodCount = 0;
+            Method *methods = class_copyMethodList(target, &methodCount);
+            NSUInteger shown = 0;
+            for (unsigned int i = 0; i < methodCount && shown < 100 && totalShown < 160; i++) {
+                SEL selector = method_getName(methods[i]);
+                NSString *name = NSStringFromSelector(selector);
+                NSString *lower = name.lowercaseString;
+                BOOL matches = NO;
+                for (NSString *keyword in keywords) {
+                    if ([lower containsString:keyword]) { matches = YES; break; }
+                }
+                if (!matches) continue;
+                const char *types = method_getTypeEncoding(methods[i]);
+                [report appendFormat:@"  %@ %@ | %s\n",
+                    kind == 0 ? @"instance" : @"class", name, types ?: ""];
+                shown++;
+                totalShown++;
+            }
+            free(methods);
+            [report appendFormat:@"  %@ methods: %u total, %lu matched\n",
+                kind == 0 ? @"instance" : @"class", methodCount, (unsigned long)shown];
+        }
+        [report appendString:@"\n"];
+        current = class_getSuperclass(current);
+        depth++;
+    }
+    [report appendFormat:@"匹配方法总数（最多显示）：%lu\n", (unsigned long)totalShown];
+    return report;
+}
+
+- (void)copySendMessageRuntimeReadOnlyReport {
+    UIPasteboard.generalPasteboard.string = [self sendMessageRuntimeReadOnlyReport];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读检查完成"
+        message:@"SendMessage 类结构报告已复制。请将剪贴板内容粘贴发回；本次没有调用微信方法或安装 Hook。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     (void)tableView; (void)section;
     return self.items.count;
 }
 
 - (NSString *)runtimeStatusForKind:(NSString *)kind {
+    if ([kind isEqualToString:@"senddiag"]) {
+        return @"状态：仅读取 SendMessage 类元数据；不会触发发送、上传或 Hook";
+    }
     if ([kind isEqualToString:@"contacts"]) {
         return @"状态：微信联系人接口待 8.0.81 真机验证；不会执行未经验证的删除操作";
     }
@@ -141,6 +234,7 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *kind = self.items[indexPath.row][@"kind"];
     UIViewController *controller = nil;
+    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
     if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
     else if ([kind isEqualToString:@"tasks"]) { if (!self.taskStore) { [self showStoreUnavailable:@"定时任务"]; return; } controller = [[WXTaskListViewController alloc] initWithTaskStore:self.taskStore]; }
     else if ([kind isEqualToString:@"audit"]) { if (!self.friendStore) { [self showStoreUnavailable:@"好友检测记录"]; return; } controller = [[WXFriendAuditViewController alloc] initWithStore:self.friendStore]; }
