@@ -80,9 +80,14 @@ check('Legacy diagnostic controllers are no longer compiled',
       'WXSendTraceViewController.mm' not in sources and 'WXTagsViewController.mm' not in sources and
       not (ROOT / 'WXSendTraceViewController.mm').exists() and not (ROOT / 'WXSendTraceViewController.h').exists() and
       not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
-check('Legacy read-only diagnostic entry points are removed from plugin UI',
-      not any(term in contacts_ui + home_source for term in ('只读诊断', 'PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
-          'startContactAvatar', 'contactRuntimeDiagnostics', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')))
+avatar_diag = contacts_ui[contacts_ui.find('- (NSString *)avatarRuntimeReadOnlyReport') : contacts_ui.find('- (void)showBatchActions')]
+check('Only PATCH052 bounded avatar metadata inspection is exposed; legacy diagnostics remain removed',
+      'avatarRuntimeReadOnlyReport' in contacts_ui and 'copyAvatarRuntimeReadOnlyReport' in contacts_ui and
+      'PATCH052' in contacts_ui and
+      not any(term in contacts_ui + home_source for term in ('PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
+          'startContactAvatar', 'contactRuntimeDiagnostics', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')) and
+      all(term not in avatar_diag for term in ('objc_msgSend', 'NSInvocation', 'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')) and
+      'class_copyMethodList' in avatar_diag and 'method_getTypeEncoding' in avatar_diag)
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
       all(term in runtime_source + runtime_header for term in ('serviceNamed:', 'invokeObject:')))
