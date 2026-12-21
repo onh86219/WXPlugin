@@ -137,6 +137,52 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX((NSInteger)self.visibleUserNames.count, self.loadDiagnostic.length ? 1 : 0);
 }
+/// PATCH055: create the avatar using the verified native factory, with strict ABI checks.
+/// Each visible row owns its own view; reused rows discard the previous view.
+/// No contact fields are read and no hooks or contact mutations are performed.
+- (UIView *)nativeAvatarViewForUserName:(NSString *)userName {
+    if (![userName isKindOfClass:NSString.class] || userName.length == 0) return nil;
+    Class helper = NSClassFromString(@"MMHeadImageHelper");
+    SEL selector = NSSelectorFromString(@"getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:");
+    if (!helper || ![helper respondsToSelector:selector]) return nil;
+
+    NSMethodSignature *signature = [helper methodSignatureForSelector:selector];
+    if (!signature || signature.numberOfArguments != 6) return nil;
+    const char *returnType = signature.methodReturnType;
+    const char *arg2 = [signature getArgumentTypeAtIndex:2];
+    const char *arg3 = [signature getArgumentTypeAtIndex:3];
+    const char *arg4 = [signature getArgumentTypeAtIndex:4];
+    const char *arg5 = [signature getArgumentTypeAtIndex:5];
+    while (returnType && strchr("rnNoORV", *returnType)) returnType++;
+    while (arg2 && strchr("rnNoORV", *arg2)) arg2++;
+    while (arg3 && strchr("rnNoORV", *arg3)) arg3++;
+    while (arg4 && strchr("rnNoORV", *arg4)) arg4++;
+    while (arg5 && strchr("rnNoORV", *arg5)) arg5++;
+    if (!returnType || *returnType != '@' || !arg2 || *arg2 != '@' ||
+        !arg3 || *arg3 != '@' || !arg4 || *arg4 != 'B' || !arg5 || *arg5 != 'B') return nil;
+
+    id urlArgument = nil;
+    BOOL autoUpdate = YES;
+    BOOL roundCorner = YES;
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    invocation.target = helper;
+    invocation.selector = selector;
+    [invocation setArgument:&userName atIndex:2];
+    [invocation setArgument:&urlArgument atIndex:3];
+    [invocation setArgument:&autoUpdate atIndex:4];
+    [invocation setArgument:&roundCorner atIndex:5];
+    [invocation retainArguments];
+    @try {
+        [invocation invoke];
+        __unsafe_unretained id rawView = nil;
+        [invocation getReturnValue:&rawView];
+        id result = rawView;
+        return [result isKindOfClass:UIView.class] ? (UIView *)result : nil;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *reuse = @"WXContactRow";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
@@ -164,6 +210,31 @@
     cell.textLabel.textColor = UIColor.labelColor;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     cell.accessoryType = [self.selectedUserNames containsObject:userName] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+
+    // Remove the prior occupant's avatar before configuring a reused row.
+    static const NSInteger avatarTag = 55055;
+    for (UIView *subview in cell.contentView.subviews.copy) {
+        if (subview.tag == avatarTag) [subview removeFromSuperview];
+    }
+    UIView *avatarView = [self nativeAvatarViewForUserName:userName];
+    if (avatarView) {
+        avatarView.tag = avatarTag;
+        avatarView.translatesAutoresizingMaskIntoConstraints = NO;
+        avatarView.clipsToBounds = YES;
+        [cell.contentView addSubview:avatarView];
+        // Reserve a native-sized leading slot for the avatar while preserving
+        // the existing title/subtitle style and trailing selection checkmark.
+        cell.indentationWidth = 52.0;
+        cell.indentationLevel = 1;
+        [NSLayoutConstraint activateConstraints:@[
+            [avatarView.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:12.0],
+            [avatarView.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+            [avatarView.widthAnchor constraintEqualToConstant:40.0],
+            [avatarView.heightAnchor constraintEqualToConstant:40.0]
+        ]];
+    } else {
+        cell.indentationLevel = 0;
+    }
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
