@@ -80,7 +80,7 @@ check('Legacy diagnostic controllers are no longer compiled',
       'WXSendTraceViewController.mm' not in sources and 'WXTagsViewController.mm' not in sources and
       not (ROOT / 'WXSendTraceViewController.mm').exists() and not (ROOT / 'WXSendTraceViewController.h').exists() and
       not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
-avatar_diag = contacts_ui[contacts_ui.find('- (NSString *)avatarRuntimeReadOnlyReport') : contacts_ui.find('- (void)showBatchActions')]
+avatar_diag = contacts_ui[contacts_ui.find('- (NSString *)avatarRuntimeReadOnlyReport') : contacts_ui.find('- (void)validateNativeAvatarFactoryForFirstContact')]
 avatar_factory = contacts_ui[contacts_ui.find('- (void)validateNativeAvatarFactoryForFirstContact') : contacts_ui.find('- (void)showBatchActions')]
 check('PATCH052 metadata inspection remains read-only and PATCH053 factory validation is ABI-gated and user-triggered',
       'avatarRuntimeReadOnlyReport' in contacts_ui and 'copyAvatarRuntimeReadOnlyReport' in contacts_ui and
