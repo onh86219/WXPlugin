@@ -394,6 +394,41 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
             occurrence.state < WXTaskStateReadyForReview || occurrence.state > WXTaskStateCancelled ||
             [occurrenceIDs containsObject:occurrence.identifier])
             return WXTaskFail(error, 47, @"Task occurrence history contains invalid or duplicate identity/state data; original data was preserved.");
+        if (![occurrence.sendRecords isKindOfClass:NSArray.class] || occurrence.sendRecords.count > 10000)
+            return WXTaskFail(error, 69, @"Occurrence send history is invalid or exceeds its safety limit; original data was preserved.");
+        NSMutableSet<NSString *> *recordIDs = [NSMutableSet set];
+        NSMutableSet<NSString *> *recordPairs = [NSMutableSet set];
+        for (id recordObject in occurrence.sendRecords) {
+            if (![recordObject isKindOfClass:WXTaskSendRecord.class])
+                return WXTaskFail(error, 70, @"Occurrence send history contains an unsupported record; original data was preserved.");
+            WXTaskSendRecord *record = (WXTaskSendRecord *)recordObject;
+            if (![record.identifier isKindOfClass:NSString.class] || record.identifier.length == 0 ||
+                [recordIDs containsObject:record.identifier] ||
+                ![record.messageItemIdentifier isKindOfClass:NSString.class] || record.messageItemIdentifier.length == 0 ||
+                ![record.recipientName isKindOfClass:NSString.class] || record.recipientName.length == 0 ||
+                record.itemType < WXTaskMessageItemTypeText || record.itemType > WXTaskMessageItemTypeFile ||
+                record.state < WXTaskSendRecordStatePending || record.state > WXTaskSendRecordStateUncertain ||
+                record.attemptCount > 100000 ||
+                (record.lastAttemptDate && ![record.lastAttemptDate isKindOfClass:NSDate.class]) ||
+                (record.lastError && (![record.lastError isKindOfClass:NSString.class] || record.lastError.length > 2000)))
+                return WXTaskFail(error, 71, @"Occurrence send record contains invalid identity, state or audit data; original data was preserved.");
+            NSString *pair = [NSString stringWithFormat:@"%@\n%@", record.recipientName, record.messageItemIdentifier];
+            if ([recordPairs containsObject:pair])
+                return WXTaskFail(error, 72, @"Occurrence contains duplicate recipient/message records; original data was preserved.");
+            [recordIDs addObject:record.identifier];
+            [recordPairs addObject:pair];
+            if (record.itemType == WXTaskMessageItemTypeText) {
+                if (![record.text isKindOfClass:NSString.class] || record.text.length == 0 ||
+                    record.text.length > 20000 || record.attachmentName.length > 0)
+                    return WXTaskFail(error, 73, @"Occurrence text snapshot is invalid; original data was preserved.");
+            } else if (![record.attachmentName isKindOfClass:NSString.class] || record.attachmentName.length == 0 ||
+                       ![[record.attachmentName lastPathComponent] isEqualToString:record.attachmentName] ||
+                       [record.attachmentName containsString:@"/"] || [record.attachmentName containsString:@"\\"] ||
+                       ![record.displayName isKindOfClass:NSString.class] || record.displayName.length == 0 ||
+                       record.displayName.length > 255 || record.text.length > 20000) {
+                return WXTaskFail(error, 74, @"Occurrence attachment snapshot is invalid; original data was preserved.");
+            }
+        }
         NSString *dateKey = [NSString stringWithFormat:@"%.6f", occurrence.scheduledDate.timeIntervalSince1970];
         if ([occurrenceDates containsObject:dateKey])
             return WXTaskFail(error, 48, @"Task occurrence history contains duplicate scheduled occurrences; original data was preserved.");
@@ -850,6 +885,11 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
                 occurrence.scheduledDate = task.plannedFireDate;
                 occurrence.reviewedDate = date;
                 occurrence.state = WXTaskStateReadyForReview;
+                if (task.messageItems.count > 0 &&
+                    task.userNames.count > 10000 / task.messageItems.count) {
+                    WXTaskFail(error, 75, @"This occurrence would exceed 10,000 recipient/message audit records; no tasks were changed.");
+                    return @[];
+                }
                 NSMutableArray<WXTaskSendRecord *> *sendRecords = [NSMutableArray array];
                 // Persist the exact ordered content and recipient for this occurrence.
                 // Each record is independent so a confirmed success is never resent
