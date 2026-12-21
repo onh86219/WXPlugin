@@ -177,6 +177,53 @@
     [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
+- (NSString *)avatarRuntimeReadOnlyReport {
+    // PATCH052: inspect runtime metadata only. Never invoke private WeChat methods,
+    // read contact values, install hooks, or mutate the host app.
+    NSArray<NSString *> *classNames = @[@"MMHeadImageCacher", @"MMHeadImageView", @"MMHeadImageMgr", @"MMHeadImageHelper", @"CContact", @"CBaseContact"];
+    NSArray<NSString *> *keywords = @[@"head", @"image", @"avatar", @"userimg", @"contact"];
+    NSMutableString *report = [NSMutableString stringWithString:@"WXPlugin PATCH052 头像接口只读运行时检查\n仅枚举类名、父类、方法名和 ABI；不调用方法、不读取联系人字段值、不安装 Hook。\n\n"];
+    NSUInteger total = 0;
+    for (NSString *name in classNames) {
+        Class cls = NSClassFromString(name);
+        if (!cls) {
+            [report appendFormat:@"%@：运行时不存在\n\n", name];
+            continue;
+        }
+        Class parent = class_getSuperclass(cls);
+        [report appendFormat:@"%@ | superclass=%@\n", name, parent ? NSStringFromClass(parent) : @"(none)"];
+        for (NSUInteger kind = 0; kind < 2; kind++) {
+            Class target = kind == 0 ? cls : object_getClass(cls);
+            unsigned int count = 0;
+            Method *methods = class_copyMethodList(target, &count);
+            NSUInteger shown = 0;
+            for (unsigned int i = 0; i < count && shown < 24; i++) {
+                SEL sel = method_getName(methods[i]);
+                NSString *selector = NSStringFromSelector(sel);
+                NSString *lower = selector.lowercaseString;
+                BOOL matches = NO;
+                for (NSString *keyword in keywords) {
+                    if ([lower containsString:keyword]) { matches = YES; break; }
+                }
+                if (!matches) continue;
+                [report appendFormat:@"  %@ %@ | %@\n", kind == 0 ? @"instance" : @"class", selector, [NSString stringWithUTF8String:method_getTypeEncoding(methods[i]) ?: ""]];
+                shown++; total++;
+            }
+            free(methods);
+            if (shown == 0) [report appendFormat:@"  %@ methods: no matching selector\n", kind == 0 ? @"instance" : @"class"];
+        }
+        [report appendString:@"\n"];
+    }
+    [report appendFormat:@"匹配方法总数（受限显示）：%lu\n", (unsigned long)total];
+    return report;
+}
+
+- (void)copyAvatarRuntimeReadOnlyReport {
+    NSString *report = [self avatarRuntimeReadOnlyReport];
+    UIPasteboard.generalPasteboard.string = report;
+    [self showMessage:@"只读检查完成，报告已复制。请把报告粘贴发给我。没有调用任何微信私有方法。" title:@"PATCH052 检查完成"];
+}
+
 - (void)showBatchActions {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"已选择 %lu 人", (unsigned long)self.selectedUserNames.count] message:@"批量操作仅作用于已选择的联系人。备注请求会显示为‘已提交调用’，不代表微信服务器已确认成功。" preferredStyle:UIAlertControllerStyleActionSheet];
     __weak __typeof__(self) weakSelf = self;
@@ -190,6 +237,7 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"批量修改备注" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf promptBatchRemark]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"检查任务名单（仅预览）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf showBatchPlanPreview]; }]];
     if (self.taskStore) [sheet addAction:[UIAlertAction actionWithTitle:@"用所选联系人创建定时任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf createTaskFromSelection]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"头像接口只读检查（不调用）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf copyAvatarRuntimeReadOnlyReport]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
