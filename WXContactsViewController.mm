@@ -3,7 +3,6 @@
 #import "WXContactOps.h"
 #import "WXBatchPlan.h"
 #import "WXTaskComposerViewController.h"
-#import "WXRuntime.h"
 #import <objc/runtime.h>
 
 @interface WXContactsViewController () <UISearchResultsUpdating>
@@ -196,18 +195,6 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"批量修改备注" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf promptBatchRemark]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"检查任务名单（仅预览）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf showBatchPlanPreview]; }]];
     if (self.taskStore) [sheet addAction:[UIAlertAction actionWithTitle:@"用所选联系人创建定时任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf createTaskFromSelection]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"联系人运行时诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactRuntimeDiagnostics]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"消息发送接口诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runMessageSendDiagnostics]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"通讯录头像接口诊断（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactAvatarDiagnostics]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像自然调用观察（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarNaturalTrace]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像观察报告" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarNaturalTrace]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像加载链路观察（PATCH045，只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarPipelineTrace]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像链路报告（PATCH045）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarPipelineTrace]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"PATCH046 头像图片加载接口枚举（只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf runContactAvatarImagePipelineDiagnostics]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像原生加载链路观察（PATCH047，只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarPipelineTrace047]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制头像链路报告（PATCH047）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarPipelineTrace047]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"开始头像缓存读写观察（PATCH049，只读）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf startContactAvatarCacheTrace049]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"停止并复制缓存观察报告（PATCH049）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf stopContactAvatarCacheTrace049]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
@@ -218,117 +205,6 @@
 }
 
 
-
-- (void)startContactAvatarNaturalTrace {
-    NSString *message = [WXRuntime startContactAvatarNaturalTrace];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"头像自然调用观察" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)stopContactAvatarNaturalTrace {
-    NSString *report = [WXRuntime stopContactAvatarNaturalTraceAndReport];
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"头像观察已停止并复制" message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回 ChatGPT。",(unsigned long)[report componentsSeparatedByString:@"\n"].count] preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-
-- (void)startContactAvatarPipelineTrace {
-    NSString *message = [WXRuntime startContactAvatarPipelineTrace];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH045 头像加载链路观察" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)stopContactAvatarPipelineTrace {
-    NSString *report = [WXRuntime stopContactAvatarPipelineTraceAndReport];
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH045 观察已停止并复制" message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回聊天窗口。",(unsigned long)[report componentsSeparatedByString:@"\n"].count] preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-
-- (void)runContactAvatarImagePipelineDiagnostics {
-    NSArray<NSString *> *lines = [WXRuntime contactAvatarImagePipelineDiagnostics];
-    NSString *report = [lines componentsJoinedByString:@"\n"];
-    if (!report.length) report = @"诊断没有返回内容。";
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH046 只读枚举完成"
-        message:[NSString stringWithFormat:@"共 %lu 行，报告已复制到剪贴板。请回到聊天窗口粘贴给我。\n\n本次只枚举微信主程序中头像/图片相关类、方法名和 ABI，不调用未知方法、不安装 Hook、不下载图片、不读取联系人资料。", (unsigned long)lines.count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startContactAvatarPipelineTrace047 {
-    NSString *message = [WXRuntime startContactAvatarPipelineTrace047];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH047 头像链路观察" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)stopContactAvatarPipelineTrace047 {
-    NSString *report = [WXRuntime stopContactAvatarPipelineTrace047AndReport];
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH047 已停止并复制报告"
-        message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回聊天窗口。", (unsigned long)[report componentsSeparatedByString:@"\n"].count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startContactAvatarCacheTrace049 {
-    NSString *message = [WXRuntime startContactAvatarCacheTrace049];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH049 头像缓存观察" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)stopContactAvatarCacheTrace049 {
-    NSString *report = [WXRuntime stopContactAvatarCacheTrace049AndReport];
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"PATCH049 已停止并复制报告"
-        message:[NSString stringWithFormat:@"报告共 %lu 行，已复制到剪贴板。请粘贴回聊天窗口。", (unsigned long)[report componentsSeparatedByString:@"\n"].count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)runContactRuntimeDiagnostics {
-    NSArray<NSString *> *lines = [WXContacts contactRuntimeDiagnostics];
-    NSString *report = [lines componentsJoinedByString:@"\n"];
-    if (!report.length) report = @"诊断没有返回内容。";
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读诊断已完成"
-        message:[NSString stringWithFormat:@"诊断结果共 %lu 行，已复制到剪贴板。\n\n请回到聊天窗口粘贴发送给我。\n\n本次只读取运行时结构和经过签名检查的 getter，不修改联系人资料。", (unsigned long)lines.count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-
-- (void)runContactAvatarDiagnostics {
-    NSArray<NSString *> *lines = [WXContacts contactAvatarRuntimeDiagnostics];
-    NSString *report = [lines componentsJoinedByString:@"\n"];
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"通讯录头像只读诊断完成"
-        message:[NSString stringWithFormat:@"共 %lu 行，报告已复制到剪贴板。请回到聊天窗口粘贴给我。\n\n本次不读取头像内容、不调用未知 getter、不下载图片、不修改微信数据。",(unsigned long)lines.count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)runMessageSendDiagnostics {
-    NSArray<NSString *> *lines = [WXRuntime messageSendDiagnostics];
-    NSString *report = [lines componentsJoinedByString:@"\n"];
-    if (!report.length) report = @"诊断没有返回内容。";
-    UIPasteboard.generalPasteboard.string = report;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"消息接口只读诊断完成"
-        message:[NSString stringWithFormat:@"共 %lu 行，已复制到剪贴板。\n\n请回到聊天窗口粘贴给我。\n\n本次只枚举已加载类的方法签名，不会发送消息、上传文件或读取联系人/聊天内容。", (unsigned long)lines.count]
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
 
 - (void)showBatchPlanPreview {
     WXBatchPlan *plan = [WXBatchPlan planWithUserNames:self.selectedUserNames.array operation:@"任务名单预览"];

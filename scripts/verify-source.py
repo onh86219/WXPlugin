@@ -69,61 +69,27 @@ check('PATCH033 source is not stranded in wx_plugin_v1 subdirectory',
       (ROOT / 'wx_plugin_v1' / 'Tweak.xm').is_file() and
       (ROOT / 'wx_plugin_v1' / 'Tweak.xm').read_text(encoding='utf-8') == tweak)
 
-trace_source = (ROOT / 'WXSendTraceViewController.mm').read_text(encoding='utf-8') if (ROOT / 'WXSendTraceViewController.mm').is_file() else ''
 runtime_source = (ROOT / 'WXRuntime.mm').read_text(encoding='utf-8')
-check('PATCH038 trace controller is included in build', 'WXSendTraceViewController.mm' in sources and bool(trace_source))
-check('PATCH039 exposes five direct/forward trace scenarios', all(x in trace_source for x in ('开始采集文字', '开始采集图片', '开始采集文件', '开始采集转发图片', '开始采集转发文件', '停止采集', '复制诊断报告')))
-check('PATCH038 runtime has bounded typed wrappers', all(x in runtime_source for x in ('WXTraceObj3', 'WXTraceVoid3', 'WXTraceMaxHooks', 'WXTraceMaxRecords', 'method_setImplementation')))
-check('PATCH038 filters classes to WeChat app image and metadata-only recording', 'WXTraceClassBelongsToWeChat' in runtime_source and 'WXTraceObjectType' in runtime_source and 'description]' not in runtime_source)
-check('PATCH038 prioritizes message/send classes over storage classes', 'WXTraceClassPriority' in runtime_source and 'WXTraceMethodPriority' in runtime_source and 'sortUsingComparator' in runtime_source and 'storage' in runtime_source.lower() and 'lsm' in runtime_source.lower())
-check('PATCH038 prevents one hot method from filling the report', 'WXTraceMaxRecordsPerMethod' in runtime_source and 'WXTraceMethodCounts' in runtime_source and 'WXTraceSuppressedRecords' in runtime_source)
-
-check('PATCH039 supports five trace stages and labels', 'stage > 5' in runtime_source and '转发图片' in runtime_source and '转发文件' in runtime_source)
-check('PATCH039 read-only ABI inventory is ranked and bounded', '候选类 %lu、方法 %lu' in runtime_source and 'method_getTypeEncoding' in runtime_source and '仅枚举签名，不调用方法、不安装这些未知 ABI 的 Hook' in runtime_source)
-check('PATCH039 exposes full ABI components', '返回类型=%@' in runtime_source and '显式参数数=%u' in runtime_source and '参数类型=[%@]' in runtime_source)
-check('PATCH039 documents forwarding via File Transfer Assistant', '文件传输助手' in trace_source)
 contacts_source = (ROOT / 'WXContacts.mm').read_text(encoding='utf-8')
 contacts_header = (ROOT / 'WXContacts.h').read_text(encoding='utf-8')
 contacts_ui = (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8')
-check('PATCH042 avatar diagnostics are read-only and bounded',
-      'contactAvatarRuntimeDiagnostics' in contacts_header and
-      'contactAvatarRuntimeDiagnostics' in contacts_source and
-      'contactAvatarRuntimeDiagnostics' in contacts_ui and
-      'classCount < 80' in contacts_source and 'methodCountTotal < 900' in contacts_source and
-      '不调用头像 getter' in contacts_source and '通讯录头像接口诊断（只读）' in contacts_ui)
-
+home_source = (ROOT / 'WXPluginHomeViewController.mm').read_text(encoding='utf-8')
 runtime_header = (ROOT / 'WXRuntime.h').read_text(encoding='utf-8')
-check('PATCH043 observes only natural CContact avatar getter calls with exact object-return ABI',
-      'startContactAvatarNaturalTrace' in runtime_header and
-      'stopContactAvatarNaturalTraceAndReport' in runtime_header and
-      'CContact.getContactHeadImage' in runtime_source and
-      'method_getNumberOfArguments(target) != 2' in runtime_source and
-      'WXAvatarTraceGetContactHeadImage' in runtime_source and
-      'method_setImplementation(target, (IMP)WXAvatarTraceGetContactHeadImage)' in runtime_source and
-      'class_getInstanceMethod(contactClass, selector)' in runtime_source and
-      'class_addMethod(contactClass, selector, (IMP)WXAvatarTraceGetContactHeadImage, typeEncoding)' in runtime_source and
-      'WXAvatarTraceInstallMode' in runtime_source and
-      'WXAvatarTraceMaxRecords = 200' in runtime_source)
-check('PATCH043 avatar observer forwards original result and records metadata only',
-      '((id (*)(id, SEL))original)(receiver, selector)' in runtime_source and
-      'object_getClass(result)' in runtime_source and
-      '不记录联系人用户名、昵称、备注、头像 URL' in runtime_source and
-      '开始头像自然调用观察（只读）' in contacts_ui and
-      '停止并复制头像观察报告' in contacts_ui)
 
-
-check('PATCH045 installs ABI-checked transparent observers for five known CContact avatar selectors',
-      all(x in runtime_source for x in ('m_nsHeadImgUrl', 'm_nsHeadHDImgUrl', 'tryHeadImgUrl:', 'saveUserImage', 'getImageStatusCode',
-                                        'WXAvatarPipelineObjectNoArgs', 'WXAvatarPipelineVoidObjectArg',
-                                        'WXAvatarPipelineVoidNoArgs', 'WXAvatarPipelineIntNoArgs',
-                                        'method_getNumberOfArguments(target) != expectedArguments.count + 2',
-                                        'class_addMethod(cls, selector, wrapper, encoding)',
-                                        'WXAvatarPipelineMaxRecords = 300', 'WXAvatarPipelineBoxIMP', 'valueWithBytes:&implementation objCType:@encode(IMP)')) and
-      all(x in runtime_header for x in ('startContactAvatarPipelineTrace', 'stopContactAvatarPipelineTraceAndReport')) and
-      'PATCH045，只读' in (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8'))
-check('PATCH045 does not inspect avatar arguments, URL values, or image contents',
-      '对象参数未读取' in runtime_source and '不读取/记录头像 URL' in runtime_source and
-      'WXAvatarPipelineRecord(selector, receiver' in runtime_source)
+check('Legacy diagnostic controllers are no longer compiled',
+      'WXSendTraceViewController.mm' not in sources and 'WXTagsViewController.mm' not in sources and
+      not (ROOT / 'WXSendTraceViewController.mm').exists() and not (ROOT / 'WXSendTraceViewController.h').exists() and
+      not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
+check('Legacy read-only diagnostic entry points are removed from plugin UI',
+      not any(term in contacts_ui + home_source for term in ('只读诊断', 'PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
+          'startContactAvatar', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')))
+check('Runtime bridge contains only verified production service access methods',
+      all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
+      all(term in runtime_source + runtime_header for term in ('serviceNamed:', 'invokeObject:')))
+check('Contact model no longer carries retired runtime diagnostics',
+      all(term not in contacts_source + contacts_header for term in ('contactRuntimeDiagnostics', 'contactAvatarRuntimeDiagnostics',
+          'tagRuntimeDiagnostics', 'labelReadCapabilityDiagnostic', 'appendRuntimeSignaturesForObject')) and
+      all(term in contacts_source + contacts_header for term in ('allContactUserNamesRaw', 'contactForUserName:', 'contactDisplayInfoForUserName:')))
 
 tasks_header = (ROOT / 'WXTasks.h').read_text(encoding='utf-8')
 tasks_source = (ROOT / 'WXTasks.mm').read_text(encoding='utf-8')
