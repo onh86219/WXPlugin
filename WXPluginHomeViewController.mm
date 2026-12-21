@@ -30,7 +30,7 @@
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
-            @{ @"title": @"微信发送接口检查", @"detail": @"只读枚举 SendMessage 类结构；不调用方法、不安装 Hook", @"kind": @"senddiag" }
+            @{ @"title": @"微信发送链只读检查", @"detail": @"枚举微信主程序发送/上传候选类及方法 ABI；不调用方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
         _taskStoreHealthStatus = @"状态：尚未检查任务归档";
