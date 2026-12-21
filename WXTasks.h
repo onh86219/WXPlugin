@@ -108,6 +108,15 @@ typedef NS_ENUM(NSInteger, WXTaskSendRecordState) {
 - (BOOL)saveTask:(WXTaskPlan *)task error:(NSError **)error;
 - (BOOL)deleteTaskWithIdentifier:(NSString *)identifier error:(NSError **)error;
 - (BOOL)setState:(WXTaskState)state forTask:(NSString *)identifier error:(NSError **)error;
+/// Atomically records one per-recipient/item send transition. Entering Sending is
+/// persisted before the caller invokes WeChat; interrupted sends must be reconciled.
+- (BOOL)setSendRecordState:(WXTaskSendRecordState)state
+                   forTask:(NSString *)taskIdentifier
+     occurrenceIdentifier:(NSString *)occurrenceIdentifier
+              recordIdentifier:(NSString *)recordIdentifier
+                      atDate:(NSDate *)date
+                 errorMessage:(nullable NSString *)errorMessage
+                       error:(NSError **)error;
 /// Moves due scheduled tasks to ReadyForReview; never executes them.
 - (NSArray<WXTaskPlan *> *)markDueTasksForReviewAtDate:(NSDate *)date error:(NSError **)error;
 /// Finalizes a locally reviewed occurrence and atomically schedules the next recurring date.
