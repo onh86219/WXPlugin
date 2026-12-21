@@ -810,6 +810,10 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         }
         if (!active || active.state != WXTaskStateRunning || !active.startedDate)
             return WXTaskFail(error, 56, @"No running occurrence with a start timestamp exists; task state was preserved.");
+        for (WXTaskSendRecord *record in active.sendRecords) {
+            if (record.state != WXTaskSendRecordStateSucceeded)
+                return WXTaskFail(error, 83, @"Occurrence cannot be completed until every recipient/message record is confirmed successful.");
+        }
         if ([date compare:active.startedDate] == NSOrderedAscending)
             return WXTaskFail(error, 57, @"Completion date cannot precede the occurrence start date.");
 
