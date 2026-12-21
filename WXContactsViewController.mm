@@ -311,6 +311,7 @@
     if (self.taskStore) [sheet addAction:[UIAlertAction actionWithTitle:@"用所选联系人创建定时任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf createTaskFromSelection]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"头像接口只读检查（不调用）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf copyAvatarRuntimeReadOnlyReport]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"头像工厂单联系人验证（仅创建、不显示）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf validateNativeAvatarFactoryForFirstContact]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"单联系人头像显示验证（自动加载）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf previewNativeAvatarForFirstContact]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
@@ -321,6 +322,107 @@
 }
 
 
+
+/// PATCH054: explicitly requested, single-contact native avatar preview.
+/// The URL remains nil; WeChat's own view factory is asked to auto-update by username.
+/// This never changes the contacts table or installs hooks.
+- (void)previewNativeAvatarForFirstContact {
+    NSString *userName = self.visibleUserNames.firstObject;
+    if (![userName isKindOfClass:NSString.class] || userName.length == 0) {
+        [self showMessage:@"当前列表没有可用于验证的联系人。请先确保通讯录列表已加载。" title:@"PATCH054 未执行"];
+        return;
+    }
+
+    Class helper = NSClassFromString(@"MMHeadImageHelper");
+    SEL selector = NSSelectorFromString(@"getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:");
+    if (!helper || ![helper respondsToSelector:selector]) {
+        [self showMessage:@"运行时未找到微信原生头像工厂方法，未执行调用。" title:@"PATCH054 接口不可用"];
+        return;
+    }
+
+    NSMethodSignature *signature = [helper methodSignatureForSelector:selector];
+    if (!signature || signature.numberOfArguments != 6) {
+        [self showMessage:@"头像工厂方法参数数量与已记录 ABI 不一致，已拒绝调用。" title:@"PATCH054 ABI 校验失败"];
+        return;
+    }
+
+    const char *returnType = signature.methodReturnType;
+    const char *arg2 = [signature getArgumentTypeAtIndex:2];
+    const char *arg3 = [signature getArgumentTypeAtIndex:3];
+    const char *arg4 = [signature getArgumentTypeAtIndex:4];
+    const char *arg5 = [signature getArgumentTypeAtIndex:5];
+    while (returnType && strchr("rnNoORV", *returnType)) returnType++;
+    while (arg2 && strchr("rnNoORV", *arg2)) arg2++;
+    while (arg3 && strchr("rnNoORV", *arg3)) arg3++;
+    while (arg4 && strchr("rnNoORV", *arg4)) arg4++;
+    while (arg5 && strchr("rnNoORV", *arg5)) arg5++;
+    if (!returnType || *returnType != '@' || !arg2 || *arg2 != '@' ||
+        !arg3 || *arg3 != '@' || !arg4 || *arg4 != 'B' || !arg5 || *arg5 != 'B') {
+        [self showMessage:@"头像工厂 ABI 与已记录的对象、对象、BOOL、BOOL 结构不一致，已拒绝调用。" title:@"PATCH054 ABI 校验失败"];
+        return;
+    }
+
+    id urlArgument = nil;       // Do not read or guess an unverified contact URL field.
+    BOOL autoUpdate = YES;      // Ask the native view to resolve/load the avatar for this username.
+    BOOL roundCorner = YES;
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    invocation.target = helper;
+    invocation.selector = selector;
+    [invocation setArgument:&userName atIndex:2];
+    [invocation setArgument:&urlArgument atIndex:3];
+    [invocation setArgument:&autoUpdate atIndex:4];
+    [invocation setArgument:&roundCorner atIndex:5];
+    [invocation retainArguments];
+
+    @try {
+        [invocation invoke];
+        __unsafe_unretained id rawView = nil;
+        [invocation getReturnValue:&rawView];
+        id createdObject = rawView;
+        if (![createdObject isKindOfClass:UIView.class]) {
+            [self showMessage:createdObject
+                ? [NSString stringWithFormat:@"原生头像工厂返回了非 UIView 对象：%@。未显示任何内容。", NSStringFromClass([createdObject class])]
+                : @"原生头像工厂返回 nil。未修改联系人或通讯录列表。"
+                title:@"PATCH054 创建结果"];
+            return;
+        }
+
+        UIView *avatarView = (UIView *)createdObject;
+        UIViewController *preview = [UIViewController new];
+        preview.title = @"单联系人头像预览";
+        preview.view.backgroundColor = UIColor.systemBackgroundColor;
+        preview.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                                                 target:preview
+                                                                                                 action:@selector(dismissViewControllerAnimated:completion:)];
+        UILabel *hint = [UILabel new];
+        hint.translatesAutoresizingMaskIntoConstraints = NO;
+        hint.numberOfLines = 0;
+        hint.textAlignment = NSTextAlignmentCenter;
+        hint.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        hint.textColor = UIColor.secondaryLabelColor;
+        hint.text = @"仅验证当前列表首位联系人。头像由微信原生视图按用户名尝试自动加载；本次不读取头像 URL、不修改联系人，也不改变通讯录列表。";
+        avatarView.translatesAutoresizingMaskIntoConstraints = NO;
+        avatarView.clipsToBounds = YES;
+        [preview.view addSubview:avatarView];
+        [preview.view addSubview:hint];
+        [NSLayoutConstraint activateConstraints:@[
+            [avatarView.centerXAnchor constraintEqualToAnchor:preview.view.centerXAnchor],
+            [avatarView.centerYAnchor constraintEqualToAnchor:preview.view.centerYAnchor constant:-36.0],
+            [avatarView.widthAnchor constraintEqualToConstant:112.0],
+            [avatarView.heightAnchor constraintEqualToConstant:112.0],
+            [hint.topAnchor constraintEqualToAnchor:avatarView.bottomAnchor constant:24.0],
+            [hint.leadingAnchor constraintEqualToAnchor:preview.view.leadingAnchor constant:28.0],
+            [hint.trailingAnchor constraintEqualToAnchor:preview.view.trailingAnchor constant:-28.0]
+        ]];
+
+        UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:preview];
+        navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+        [self presentViewController:navigation animated:YES completion:nil];
+    } @catch (NSException *exception) {
+        [self showMessage:[NSString stringWithFormat:@"原生头像预览调用出现异常：%@。请关闭通讯录页面后重开微信，再反馈结果。", exception.name ?: @"未知异常"]
+                    title:@"PATCH054 调用异常"];
+    }
+}
 
 - (void)showBatchPlanPreview {
     WXBatchPlan *plan = [WXBatchPlan planWithUserNames:self.selectedUserNames.array operation:@"任务名单预览"];
