@@ -325,16 +325,16 @@ static NSUInteger WXAvatar047Sequence = 0;
 static const NSUInteger WXAvatar047MaxRecords = 400;
 static const NSUInteger WXAvatar047MaxPerMethod = 60;
 
-/* PATCH048: read-only observation of the verified avatar cache read/write ABI. */
-static NSMutableDictionary<NSString *, NSValue *> *WXAvatar048Originals;
-static NSMutableDictionary<NSString *, NSNumber *> *WXAvatar048Counts;
-static NSMutableArray<NSString *> *WXAvatar048Records;
-static NSMutableArray<NSString *> *WXAvatar048InstallResults;
-static BOOL WXAvatar048Active = NO;
-static NSUInteger WXAvatar048Suppressed = 0;
-static NSUInteger WXAvatar048Sequence = 0;
-static const NSUInteger WXAvatar048MaxRecords = 240;
-static const NSUInteger WXAvatar048MaxPerMethod = 80;
+/* PATCH049: read-only observation of the verified avatar cache read/write ABI. */
+static NSMutableDictionary<NSString *, NSValue *> *WXAvatar049Originals;
+static NSMutableDictionary<NSString *, NSNumber *> *WXAvatar049Counts;
+static NSMutableArray<NSString *> *WXAvatar049Records;
+static NSMutableArray<NSString *> *WXAvatar049InstallResults;
+static BOOL WXAvatar049Active = NO;
+static NSUInteger WXAvatar049Suppressed = 0;
+static NSUInteger WXAvatar049Sequence = 0;
+static const NSUInteger WXAvatar049MaxRecords = 240;
+static const NSUInteger WXAvatar049MaxPerMethod = 80;
 
 static NSString *WXAvatar047Key(Class cls, SEL selector) {
     return [NSString stringWithFormat:@"%p:%p", cls, selector];
@@ -495,36 +495,36 @@ static NSArray<NSString *> *WXAvatar047Install(void) {
 
 
 
-static NSString *WXAvatar048Key(Class cls, SEL selector) {
+static NSString *WXAvatar049Key(Class cls, SEL selector) {
     return [NSString stringWithFormat:@"%p:%p", cls, selector];
 }
-static IMP WXAvatar048OriginalFor(id receiver, SEL selector) {
+static IMP WXAvatar049OriginalFor(id receiver, SEL selector) {
     [WXTraceLock lock];
     IMP found = NULL;
     for (Class current = receiver ? object_getClass(receiver) : Nil; current && !found; current = class_getSuperclass(current)) {
-        NSValue *boxed = WXAvatar048Originals[WXAvatar048Key(current, selector)];
+        NSValue *boxed = WXAvatar049Originals[WXAvatar049Key(current, selector)];
         if (boxed) [boxed getValue:&found];
     }
     [WXTraceLock unlock];
     return found;
 }
-static void WXAvatar048Record(id receiver, SEL selector, NSString *abiDescription) {
+static void WXAvatar049Record(id receiver, SEL selector, NSString *resultDescription) {
     NSString *method = selector ? NSStringFromSelector(selector) : @"unknown-selector";
     [WXTraceLock lock];
-    if (WXAvatar048Active) {
-        NSUInteger count = [WXAvatar048Counts[method] unsignedIntegerValue];
-        WXAvatar048Counts[method] = @(count + 1);
-        if (count < WXAvatar048MaxPerMethod && WXAvatar048Records.count < WXAvatar048MaxRecords) {
+    if (WXAvatar049Active) {
+        NSUInteger count = [WXAvatar049Counts[method] unsignedIntegerValue];
+        WXAvatar049Counts[method] = @(count + 1);
+        if (count < WXAvatar049MaxPerMethod && WXAvatar049Records.count < WXAvatar049MaxRecords) {
             Class cls = receiver ? object_getClass(receiver) : Nil;
             const char *rawClass = cls ? class_getName(cls) : NULL;
-            NSUInteger sequence = ++WXAvatar048Sequence;
-            [WXAvatar048Records addObject:[NSString stringWithFormat:
+            NSUInteger sequence = ++WXAvatar049Sequence;
+            [WXAvatar049Records addObject:[NSString stringWithFormat:
                 @"%04lu | %@.%@ | %@",
                 (unsigned long)sequence,
                 rawClass ? [NSString stringWithUTF8String:rawClass] : @"unknown",
-                method, abiDescription ?: @"ABI metadata unavailable"]];
+                method, resultDescription ?: @"返回结果元数据不可用"]];
         } else {
-            WXAvatar048Suppressed++;
+            WXAvatar049Suppressed++;
         }
     }
     [WXTraceLock unlock];
@@ -532,28 +532,31 @@ static void WXAvatar048Record(id receiver, SEL selector, NSString *abiDescriptio
 
 /* ABI from PATCH046 inventory:
    @32@0:8@16C24B28
-   Return/object and primitive arguments are forwarded unchanged; no value is read. */
-static id WXAvatar048LoadImageFromLocal(id receiver, SEL selector, id imageName,
+   The original object return is preserved; only nil/class metadata is recorded afterward. */
+static id WXAvatar049LoadImageFromLocal(id receiver, SEL selector, id imageName,
                                          unsigned char category, bool isHD) {
-    IMP original = WXAvatar048OriginalFor(receiver, selector);
+    IMP original = WXAvatar049OriginalFor(receiver, selector);
     if (!original) return nil;
-    WXAvatar048Record(receiver, selector, @"参数 ABI=[object, unsigned char, bool]；返回 ABI=object");
-    return ((id (*)(id, SEL, id, unsigned char, bool))original)(receiver, selector, imageName, category, isHD);
+    id result = ((id (*)(id, SEL, id, unsigned char, bool))original)(receiver, selector, imageName, category, isHD);
+    WXAvatar049Record(receiver, selector,
+        [NSString stringWithFormat:@"返回对象类型=%@", WXAvatar047ObjectType(result)]);
+    return result;
 }
 
 /* ABI from PATCH046 inventory:
    B48@0:8@16@24C32B36B40B44
-   Do not inspect user/data arguments or the returned BOOL value. */
-static bool WXAvatar048SaveUsrImgToLocal(id receiver, SEL selector, id userName, id imageData,
+   Do not inspect user/data arguments; record only the BOOL outcome after forwarding. */
+static bool WXAvatar049SaveUsrImgToLocal(id receiver, SEL selector, id userName, id imageData,
                                           unsigned char category, bool isHD,
                                           bool forceReload, bool saveAsTemp) {
-    IMP original = WXAvatar048OriginalFor(receiver, selector);
+    IMP original = WXAvatar049OriginalFor(receiver, selector);
     if (!original) return false;
-    WXAvatar048Record(receiver, selector, @"参数 ABI=[object, object, unsigned char, bool, bool, bool]；返回 ABI=bool（不记录数值）");
-    return ((bool (*)(id, SEL, id, id, unsigned char, bool, bool, bool))original)(receiver, selector, userName, imageData, category, isHD, forceReload, saveAsTemp);
+    bool result = ((bool (*)(id, SEL, id, id, unsigned char, bool, bool, bool))original)(receiver, selector, userName, imageData, category, isHD, forceReload, saveAsTemp);
+    WXAvatar049Record(receiver, selector, result ? @"返回BOOL=YES" : @"返回BOOL=NO");
+    return result;
 }
 
-static BOOL WXAvatar048InstallOne(NSString *className, NSString *selectorName,
+static BOOL WXAvatar049InstallOne(NSString *className, NSString *selectorName,
                                   NSString *expectedReturn, NSArray<NSString *> *expectedArguments,
                                   IMP wrapper) {
     Class cls = NSClassFromString(className);
@@ -586,9 +589,9 @@ static BOOL WXAvatar048InstallOne(NSString *className, NSString *selectorName,
     }
     if (!valid) return NO;
 
-    NSString *key = WXAvatar048Key(cls, selector);
+    NSString *key = WXAvatar049Key(cls, selector);
     [WXTraceLock lock];
-    BOOL alreadyInstalled = WXAvatar048Originals[key] != nil;
+    BOOL alreadyInstalled = WXAvatar049Originals[key] != nil;
     [WXTraceLock unlock];
     if (alreadyInstalled) return YES;
 
@@ -597,18 +600,18 @@ static BOOL WXAvatar048InstallOne(NSString *className, NSString *selectorName,
     NSValue *boxed = [NSValue valueWithBytes:&original objCType:@encode(IMP)];
     if (direct) {
         [WXTraceLock lock];
-        WXAvatar048Originals[key] = boxed;
+        WXAvatar049Originals[key] = boxed;
         [WXTraceLock unlock];
         method_setImplementation(target, wrapper);
     } else {
         const char *encoding = method_getTypeEncoding(target);
         if (!encoding) return NO;
         [WXTraceLock lock];
-        WXAvatar048Originals[key] = boxed;
+        WXAvatar049Originals[key] = boxed;
         [WXTraceLock unlock];
         if (!class_addMethod(cls, selector, wrapper, encoding)) {
             [WXTraceLock lock];
-            [WXAvatar048Originals removeObjectForKey:key];
+            [WXAvatar049Originals removeObjectForKey:key];
             [WXTraceLock unlock];
             return NO;
         }
@@ -616,27 +619,27 @@ static BOOL WXAvatar048InstallOne(NSString *className, NSString *selectorName,
     return YES;
 }
 
-static NSValue *WXAvatar048BoxIMP(IMP implementation) {
+static NSValue *WXAvatar049BoxIMP(IMP implementation) {
     return [NSValue valueWithBytes:&implementation objCType:@encode(IMP)];
 }
-static NSArray<NSString *> *WXAvatar048Install(void) {
-    IMP loadWrapper = (IMP)WXAvatar048LoadImageFromLocal;
-    IMP saveWrapper = (IMP)WXAvatar048SaveUsrImgToLocal;
+static NSArray<NSString *> *WXAvatar049Install(void) {
+    IMP loadWrapper = (IMP)WXAvatar049LoadImageFromLocal;
+    IMP saveWrapper = (IMP)WXAvatar049SaveUsrImgToLocal;
     NSArray<NSDictionary *> *specs = @[
         @{@"class":@"MMHeadImageCacher",
           @"selector":@"loadImageFromLocal:withCategory:isHD:",
           @"return":@"@", @"args":@[@"@", @"C", @"B"],
-          @"wrapper":WXAvatar048BoxIMP(loadWrapper)},
+          @"wrapper":WXAvatar049BoxIMP(loadWrapper)},
         @{@"class":@"MMHeadImageCacher",
           @"selector":@"saveUsrImgToLocal:withData:forCategory:isHD:forceReload:saveAsTemp:",
           @"return":@"B", @"args":@[@"@", @"@", @"C", @"B", @"B", @"B"],
-          @"wrapper":WXAvatar048BoxIMP(saveWrapper)}
+          @"wrapper":WXAvatar049BoxIMP(saveWrapper)}
     ];
     NSMutableArray<NSString *> *results = [NSMutableArray arrayWithCapacity:specs.count];
     for (NSDictionary *spec in specs) {
         IMP wrapper = NULL;
         [spec[@"wrapper"] getValue:&wrapper];
-        BOOL ok = WXAvatar048InstallOne(spec[@"class"], spec[@"selector"],
+        BOOL ok = WXAvatar049InstallOne(spec[@"class"], spec[@"selector"],
                                         spec[@"return"], spec[@"args"], wrapper);
         [results addObject:[NSString stringWithFormat:@"%@.%@：%@",
             spec[@"class"], spec[@"selector"],
@@ -875,10 +878,10 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
         WXAvatar047Counts = [NSMutableDictionary dictionary];
         WXAvatar047Records = [NSMutableArray array];
         WXAvatar047InstallResults = [NSMutableArray array];
-        WXAvatar048Originals = [NSMutableDictionary dictionary];
-        WXAvatar048Counts = [NSMutableDictionary dictionary];
-        WXAvatar048Records = [NSMutableArray array];
-        WXAvatar048InstallResults = [NSMutableArray array];
+        WXAvatar049Originals = [NSMutableDictionary dictionary];
+        WXAvatar049Counts = [NSMutableDictionary dictionary];
+        WXAvatar049Records = [NSMutableArray array];
+        WXAvatar049InstallResults = [NSMutableArray array];
     }
 }
 
@@ -1229,47 +1232,47 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
 
 + (NSString *)startContactAvatarCacheTrace048 {
     [WXTraceLock lock];
-    BOOL active = WXAvatar048Active;
+    BOOL active = WXAvatar049Active;
     [WXTraceLock unlock];
-    if (active) return @"PATCH048 缓存观察已经在运行；继续正常浏览通讯录，完成后停止并复制报告。";
+    if (active) return @"PATCH049 缓存观察已经在运行；继续正常浏览通讯录，完成后停止并复制报告。";
 
-    NSArray<NSString *> *results = WXAvatar048Install();
+    NSArray<NSString *> *results = WXAvatar049Install();
     NSUInteger installed = 0;
     for (NSString *line in results) if ([line containsString:@"观察器已安装/已存在"]) installed++;
     if (!installed) {
-        return [NSString stringWithFormat:@"PATCH048 未能安装任何缓存观察器。\n%@", [results componentsJoinedByString:@"\n"]];
+        return [NSString stringWithFormat:@"PATCH049 未能安装任何缓存观察器。\n%@", [results componentsJoinedByString:@"\n"]];
     }
 
     [WXTraceLock lock];
-    [WXAvatar048Records removeAllObjects];
-    [WXAvatar048Counts removeAllObjects];
-    [WXAvatar048InstallResults removeAllObjects];
-    [WXAvatar048InstallResults addObjectsFromArray:results];
-    WXAvatar048Suppressed = 0;
-    WXAvatar048Sequence = 0;
-    WXAvatar048Active = YES;
+    [WXAvatar049Records removeAllObjects];
+    [WXAvatar049Counts removeAllObjects];
+    [WXAvatar049InstallResults removeAllObjects];
+    [WXAvatar049InstallResults addObjectsFromArray:results];
+    WXAvatar049Suppressed = 0;
+    WXAvatar049Sequence = 0;
+    WXAvatar049Active = YES;
     [WXTraceLock unlock];
 
     return [NSString stringWithFormat:
-        @"PATCH048 头像缓存读写观察已开启，安装成功 %lu/%lu 项。\n请退出插件页面，正常进入微信原生通讯录滚动，并打开几位联系人资料页；完成后返回插件，选择“停止并复制缓存观察报告（PATCH048）”。\n只记录缓存读取/写入方法的自然调用顺序、接收类和静态 ABI 类型；不读取联系人名、头像 URL、图片数据或参数值。",
+        @"PATCH049 头像缓存读写观察已开启，安装成功 %lu/%lu 项。\n请退出插件页面，正常进入微信原生通讯录滚动，并打开几位联系人资料页；完成后返回插件，选择“停止并复制缓存观察报告（PATCH049）”。\n原实现返回后只记录返回对象的nil/Class，或保存函数BOOL的YES/NO；不读取联系人名、头像 URL、图片数据或参数值。",
         (unsigned long)installed, (unsigned long)results.count];
 }
 
 + (NSString *)stopContactAvatarCacheTrace048AndReport {
     [WXTraceLock lock];
-    WXAvatar048Active = NO;
-    NSArray<NSString *> *records = [WXAvatar048Records copy];
-    NSDictionary<NSString *, NSNumber *> *counts = [WXAvatar048Counts copy];
-    NSArray<NSString *> *installResults = [WXAvatar048InstallResults copy];
-    NSUInteger suppressed = WXAvatar048Suppressed;
+    WXAvatar049Active = NO;
+    NSArray<NSString *> *records = [WXAvatar049Records copy];
+    NSDictionary<NSString *, NSNumber *> *counts = [WXAvatar049Counts copy];
+    NSArray<NSString *> *installResults = [WXAvatar049InstallResults copy];
+    NSUInteger suppressed = WXAvatar049Suppressed;
     NSUInteger installed = 0;
     for (NSString *line in installResults) if ([line containsString:@"观察器已安装/已存在"]) installed++;
     [WXTraceLock unlock];
 
     NSMutableString *report = [NSMutableString stringWithFormat:
-        @"WXPlugin PATCH048 头像缓存读写自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装数：%lu/%lu\n记录数：%lu\n记录上限：%lu\n单方法记录上限：%lu\n\n",
+        @"WXPlugin PATCH049 头像缓存读写自然调用观察\n状态：已停止（观察 wrapper 仍透明转发原实现；重启微信可彻底清理）\n观察器安装数：%lu/%lu\n记录数：%lu\n记录上限：%lu\n单方法记录上限：%lu\n\n",
         (unsigned long)installed, (unsigned long)installResults.count, (unsigned long)records.count,
-        (unsigned long)WXAvatar048MaxRecords, (unsigned long)WXAvatar048MaxPerMethod];
+        (unsigned long)WXAvatar049MaxRecords, (unsigned long)WXAvatar049MaxPerMethod];
     [report appendString:@"安装结果：\n"];
     for (NSString *line in installResults) [report appendFormat:@"%@\n", line];
     [report appendString:@"\n各方法自然调用次数：\n"];
@@ -1279,11 +1282,11 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
         NSString *selectorName = [methodName componentsSeparatedByString:@"."].lastObject ?: methodName;
         [report appendFormat:@"%@：%lu 次\n", methodName, (unsigned long)[counts[selectorName] unsignedIntegerValue]];
     }
-    [report appendString:@"\n事件记录（按方法进入顺序记录；不含参数值）：\n"];
+    [report appendString:@"\n事件记录（原实现返回后记录；不含参数值或媒体内容）：\n"];
     for (NSString *line in records) [report appendFormat:@"%@\n", line];
     if (suppressed) [report appendFormat:@"\n达到单方法/总量上限后省略：%lu 次\n", (unsigned long)suppressed];
     if (!records.count) [report appendString:@"未观察到缓存读写接口的自然调用；这只表示当前测试路径未触发，不能据此判断缓存接口不存在。\n"];
-    [report appendString:@"\n隐私边界：仅记录类名、方法名和静态 ABI 类型；不读取/记录用户名、联系人资料、头像 URL、图片数据、文件路径、对象参数值或对象 description；不主动调用接口、不下载图片、不修改微信行为。"];
+    [report appendString:@"\n隐私边界：仅记录接收类、方法名、返回对象是否为nil及对象Class，或BOOL的YES/NO；不读取/记录用户名、联系人资料、头像 URL、图片数据、文件路径、对象参数值或对象 description；不主动调用接口、不下载图片、不修改微信行为。"];
     return report;
 }
 

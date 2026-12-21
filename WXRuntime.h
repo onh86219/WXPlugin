@@ -22,9 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// PATCH047: observes selected natural avatar view/download callbacks with exact ABI checks.
 + (NSString *)startContactAvatarPipelineTrace047;
 + (NSString *)stopContactAvatarPipelineTrace047AndReport;
-/// PATCH048: observes only the ABI-verified avatar cache read/write calls; metadata only.
-+ (NSString *)startContactAvatarCacheTrace048;
-+ (NSString *)stopContactAvatarCacheTrace048AndReport;
+/// PATCH049: observes only the ABI-verified avatar cache read/write calls; metadata only.
++ (NSString *)startContactAvatarCacheTrace049;
++ (NSString *)stopContactAvatarCacheTrace049AndReport;
 + (nullable id)serviceNamed:(NSString *)className;
 /// Invokes only object-returning methods whose explicit arguments are objects.
 + (nullable id)invokeObject:(nullable id)target selectorName:(NSString *)selectorName arguments:(NSArray *)arguments;

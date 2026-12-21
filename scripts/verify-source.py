@@ -169,23 +169,30 @@ check('PATCH047 records only metadata and does not inspect argument values or in
       '不主动调用目标方法，不下载图片，不修改微信行为' in runtime_source)
 
 
-check('PATCH048 declares a separate bounded avatar-cache observer',
-      all(x in runtime_source for x in ('WXAvatar048Originals', 'WXAvatar048Counts', 'WXAvatar048MaxRecords = 240',
-                                        'WXAvatar048MaxPerMethod = 80', 'WXAvatar048Active')))
-check('PATCH048 observes only the two ABI-verified MMHeadImageCacher methods',
+check('PATCH049 declares a separate bounded avatar-cache observer',
+      all(x in runtime_source for x in ('WXAvatar049Originals', 'WXAvatar049Counts', 'WXAvatar049MaxRecords = 240',
+                                        'WXAvatar049MaxPerMethod = 80', 'WXAvatar049Active')))
+check('PATCH049 observes only the two ABI-verified MMHeadImageCacher methods',
       all(x in runtime_source for x in ('MMHeadImageCacher', 'loadImageFromLocal:withCategory:isHD:',
                                         'saveUsrImgToLocal:withData:forCategory:isHD:forceReload:saveAsTemp:',
-                                        'WXAvatar048LoadImageFromLocal', 'WXAvatar048SaveUsrImgToLocal',
+                                        'WXAvatar049LoadImageFromLocal', 'WXAvatar049SaveUsrImgToLocal',
                                         'method_getNumberOfArguments(target) != expectedArguments.count + 2',
                                         'WXSkipTypeQualifiers(expectedReturn.UTF8String)')) and
-      all(x in runtime_header for x in ('startContactAvatarCacheTrace048', 'stopContactAvatarCacheTrace048AndReport')))
-check('PATCH048 forwards cache arguments/results unchanged and records no parameter values',
+      all(x in runtime_header for x in ('startContactAvatarCacheTrace049', 'stopContactAvatarCacheTrace049AndReport')))
+check('PATCH049 forwards cache arguments/results unchanged and records no parameter values',
       all(x in runtime_source for x in ('original)(receiver, selector, imageName, category, isHD)',
                                         'original)(receiver, selector, userName, imageData, category, isHD, forceReload, saveAsTemp)',
                                         '不读取/记录用户名、联系人资料、头像 URL、图片数据',
                                         '不主动调用接口、不下载图片、不修改微信行为')) and
-      all(x in contacts_ui for x in ('开始头像缓存读写观察（PATCH048，只读）',
-                                     '停止并复制缓存观察报告（PATCH048）')))
+      all(x in contacts_ui for x in ('开始头像缓存读写观察（PATCH049，只读）',
+                                     '停止并复制缓存观察报告（PATCH049）')))
+
+check('PATCH049 records only cache return nil/class and BOOL outcome after transparent forwarding',
+      all(x in runtime_source for x in ('WXAvatar047ObjectType(result)', '返回对象类型=%@',
+                                        'result ? @"返回BOOL=YES" : @"返回BOOL=NO"',
+                                        'return result;', '不读取/记录用户名、联系人资料、头像 URL、图片数据')) and
+      '返回对象是否为nil及对象Class' in runtime_source and
+      '不含参数值或媒体内容' in runtime_source)
 
 check('PATCH041 adds required task names with backward-compatible archive fallback',
       'taskName' in tasks_header and 'forKey:@"taskName"' in tasks_source and
