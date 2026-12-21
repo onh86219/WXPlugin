@@ -30,6 +30,31 @@ typedef NS_ENUM(NSInteger, WXTaskMessageItemType) {
 @property(nonatomic, copy, nullable) NSString *displayName;
 @end
 
+typedef NS_ENUM(NSInteger, WXTaskSendRecordState) {
+    WXTaskSendRecordStatePending = 0,
+    WXTaskSendRecordStateSending = 1,
+    WXTaskSendRecordStateSucceeded = 2,
+    WXTaskSendRecordStateFailed = 3,
+    /// A process stopped while a send was in flight; delivery must be verified before retry.
+    WXTaskSendRecordStateUncertain = 4,
+};
+
+/// Durable per-recipient, per-item execution snapshot for one occurrence.
+/// "Sending" is deliberately distinct from "Succeeded"; it is not proof of delivery.
+@interface WXTaskSendRecord : NSObject <NSSecureCoding, NSCopying>
+@property(nonatomic, copy) NSString *identifier;
+@property(nonatomic, copy) NSString *messageItemIdentifier;
+@property(nonatomic, copy) NSString *recipientName;
+@property(nonatomic) WXTaskMessageItemType itemType;
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic, copy, nullable) NSString *attachmentName;
+@property(nonatomic, copy, nullable) NSString *displayName;
+@property(nonatomic) WXTaskSendRecordState state;
+@property(nonatomic) NSUInteger attemptCount;
+@property(nonatomic, copy, nullable) NSDate *lastAttemptDate;
+@property(nonatomic, copy, nullable) NSString *lastError;
+@end
+
 /// Immutable identity and lifecycle timestamps for one due schedule occurrence.
 /// This is local audit metadata only; it does not imply a message was sent.
 @interface WXTaskOccurrence : NSObject <NSSecureCoding, NSCopying>
@@ -39,6 +64,7 @@ typedef NS_ENUM(NSInteger, WXTaskMessageItemType) {
 @property(nonatomic, copy, nullable) NSDate *startedDate;
 @property(nonatomic, copy, nullable) NSDate *finishedDate;
 @property(nonatomic) WXTaskState state;
+@property(nonatomic, copy) NSArray<WXTaskSendRecord *> *sendRecords;
 @end
 
 @interface WXTaskPlan : NSObject <NSSecureCoding, NSCopying>
