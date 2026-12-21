@@ -7,6 +7,7 @@
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
 #import <objc/runtime.h>
+#import <stdlib.h>
 
 @interface WXPluginHomeViewController ()
 @property(nonatomic, strong) WXTaskStore *taskStore;
@@ -122,7 +123,7 @@
             unsigned int methodCount = 0;
             Method *methods = class_copyMethodList(target, &methodCount);
             NSUInteger shown = 0;
-            for (unsigned int i = 0; i < methodCount && shown < 100; i++) {
+            for (unsigned int i = 0; i < methodCount && shown < 100 && totalShown < 160; i++) {
                 SEL selector = method_getName(methods[i]);
                 NSString *name = NSStringFromSelector(selector);
                 NSString *lower = name.lowercaseString;
