@@ -164,7 +164,10 @@
 }
 
 - (NSString *)runtimeStatusForKind:(NSString *)kind {
-    if ([kind isEqualToString:@"senddiag"]) {\n        return @"状态：仅读取 SendMessage 类元数据；不会触发发送、上传或 Hook";\n    }\n    if ([kind isEqualToString:@"contacts"]) {
+    if ([kind isEqualToString:@"senddiag"]) {
+        return @"状态：仅读取 SendMessage 类元数据；不会触发发送、上传或 Hook";
+    }
+    if ([kind isEqualToString:@"contacts"]) {
         return @"状态：微信联系人接口待 8.0.81 真机验证；不会执行未经验证的删除操作";
     }
     if ([kind isEqualToString:@"tasks"]) {
@@ -230,7 +233,8 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *kind = self.items[indexPath.row][@"kind"];
     UIViewController *controller = nil;
-    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }\n    if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
+    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
+    if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
     else if ([kind isEqualToString:@"tasks"]) { if (!self.taskStore) { [self showStoreUnavailable:@"定时任务"]; return; } controller = [[WXTaskListViewController alloc] initWithTaskStore:self.taskStore]; }
     else if ([kind isEqualToString:@"audit"]) { if (!self.friendStore) { [self showStoreUnavailable:@"好友检测记录"]; return; } controller = [[WXFriendAuditViewController alloc] initWithStore:self.friendStore]; }
     else if ([kind isEqualToString:@"preview"]) { if (!self.localPreviewStore) { [self showStoreUnavailable:@"本地模拟消息"]; return; } controller = [[WXLocalPreviewViewController alloc] initWithStore:self.localPreviewStore]; }
