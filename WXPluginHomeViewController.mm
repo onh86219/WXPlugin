@@ -228,23 +228,23 @@
     UIAlertController *progress = [UIAlertController alertControllerWithTitle:@"正在检查"
         message:@"正在后台读取微信发送链候选类结构，请稍候……\n请不要退出微信。"
         preferredStyle:UIAlertControllerStyleAlert];
+    // This target is built without ARC; use a normal strong Objective-C
+    // capture for the short-lived background/main-queue blocks.
+    WXPluginHomeViewController *controller = self;
     [self presentViewController:progress animated:YES completion:^{
-        __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             @autoreleasepool {
-                NSString *report = [weakSelf sendMessageRuntimeReadOnlyReport];
+                NSString *report = [controller sendMessageRuntimeReadOnlyReport];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    __strong typeof(weakSelf) strongSelf = weakSelf;
-                    if (!strongSelf) return;
-                    strongSelf.sendDiagRunning = NO;
+                    controller.sendDiagRunning = NO;
                     UIPasteboard.generalPasteboard.string = report ?: @"检查未能生成报告。";
                     [progress dismissViewControllerAnimated:YES completion:^{
                         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读检查完成"
                             message:@"发送链候选结构报告已复制到剪贴板。请粘贴发回；本次没有调用微信方法或安装 Hook。"
                             preferredStyle:UIAlertControllerStyleAlert];
                         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-                        if (strongSelf.viewIfLoaded.window && !strongSelf.presentedViewController) {
-                            [strongSelf presentViewController:alert animated:YES completion:nil];
+                        if (controller.viewIfLoaded.window && !controller.presentedViewController) {
+                            [controller presentViewController:alert animated:YES completion:nil];
                         }
                     }];
                 });
