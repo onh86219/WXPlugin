@@ -88,6 +88,8 @@ check('PATCH055 native avatar loading remains wired while temporary PATCH052-054
           'avatarRuntimeReadOnlyReport', 'validateNativeAvatarFactoryForFirstContact',
           'previewNativeAvatarForFirstContact', 'copyAvatarRuntimeReadOnlyReport')))
 
+# PATCH060 deliberately removed runtime enumeration after the device-confirmed crash.
+# Keep this assertion aligned with the safe static replacement, not the retired scan.
 check('PATCH060 send-chain diagnostic is safe static text with no runtime enumeration',
       'PATCH060 微信发送链诊断（安全模式）' in home_source and
       'CMessage' in home_source and 'setM_dicMessageInfo:' in home_source and
