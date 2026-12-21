@@ -81,9 +81,16 @@ check('Legacy diagnostic controllers are no longer compiled',
       not (ROOT / 'WXSendTraceViewController.mm').exists() and not (ROOT / 'WXSendTraceViewController.h').exists() and
       not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
 avatar_diag = contacts_ui[contacts_ui.find('- (NSString *)avatarRuntimeReadOnlyReport') : contacts_ui.find('- (void)showBatchActions')]
-check('Only PATCH052 bounded avatar metadata inspection is exposed; legacy diagnostics remain removed',
+avatar_factory = contacts_ui[contacts_ui.find('- (void)validateNativeAvatarFactoryForFirstContact') : contacts_ui.find('- (void)showBatchActions')]
+check('PATCH052 metadata inspection remains read-only and PATCH053 factory validation is ABI-gated and user-triggered',
       'avatarRuntimeReadOnlyReport' in contacts_ui and 'copyAvatarRuntimeReadOnlyReport' in contacts_ui and
-      'PATCH052' in contacts_ui and
+      'PATCH052' in contacts_ui and 'PATCH053' in contacts_ui and
+      'getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:' in avatar_factory and
+      'self.visibleUserNames.firstObject' in avatar_factory and 'signature.numberOfArguments != 6' in avatar_factory and
+      'getArgumentTypeAtIndex:2' in avatar_factory and 'getArgumentTypeAtIndex:5' in avatar_factory and
+      'NSInvocation' in avatar_factory and '[invocation invoke]' in avatar_factory and
+      'autoUpdate = NO' in avatar_factory and 'id urlArgument = nil' in avatar_factory and
+      'roundCorner = YES' in avatar_factory and 'addSubview:' not in avatar_factory and
       not any(term in contacts_ui + home_source for term in ('PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
           'startContactAvatar', 'contactRuntimeDiagnostics', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')) and
       all(term not in avatar_diag for term in ('objc_msgSend', 'NSInvocation', 'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')) and
