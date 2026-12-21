@@ -82,7 +82,7 @@ check('Legacy diagnostic controllers are no longer compiled',
       not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
 check('Legacy read-only diagnostic entry points are removed from plugin UI',
       not any(term in contacts_ui + home_source for term in ('只读诊断', 'PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
-          'startContactAvatar', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')))
+          'startContactAvatar', 'contactRuntimeDiagnostics', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')))
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
       all(term in runtime_source + runtime_header for term in ('serviceNamed:', 'invokeObject:')))

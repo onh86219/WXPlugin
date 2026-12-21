@@ -86,11 +86,6 @@
     id raw = [WXContacts allContactUserNamesRaw];
     self.allUserNames = [self normalizedUserNamesFromRawObject:raw];
     [self.displayInfoCache removeAllObjects];
-    NSArray<NSString *> *runtimeInfo = [WXContacts contactRuntimeDiagnostics];
-    if (runtimeInfo.count) {
-        NSString *runtimeText = [runtimeInfo componentsJoinedByString:@"\n"];
-        self.loadDiagnostic = self.loadDiagnostic.length ? [self.loadDiagnostic stringByAppendingFormat:@"\n\n%@", runtimeText] : runtimeText;
-    }
     self.visibleUserNames = self.allUserNames;
     NSSet<NSString *> *validNames = [NSSet setWithArray:self.allUserNames];
     for (NSString *selected in self.selectedUserNames.array.copy) {
