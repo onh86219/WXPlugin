@@ -187,6 +187,11 @@ check('PATCH049 forwards cache arguments/results unchanged and records no parame
       all(x in contacts_ui for x in ('开始头像缓存读写观察（PATCH049，只读）',
                                      '停止并复制缓存观察报告（PATCH049）')))
 
+check('PATCH049 public start/stop methods are implemented with matching selectors',
+      all(x in runtime_source for x in ('+ (NSString *)startContactAvatarCacheTrace049 {',
+                                        '+ (NSString *)stopContactAvatarCacheTrace049AndReport {')) and
+      'startContactAvatarCacheTrace048' not in runtime_source and
+      'stopContactAvatarCacheTrace048AndReport' not in runtime_source)
 check('PATCH049 records only cache return nil/class and BOOL outcome after transparent forwarding',
       all(x in runtime_source for x in ('WXAvatar047ObjectType(result)', '返回对象类型=%@',
                                         'result ? @"返回BOOL=YES" : @"返回BOOL=NO"',

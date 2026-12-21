@@ -1230,7 +1230,7 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
 }
 
 
-+ (NSString *)startContactAvatarCacheTrace048 {
++ (NSString *)startContactAvatarCacheTrace049 {
     [WXTraceLock lock];
     BOOL active = WXAvatar049Active;
     [WXTraceLock unlock];
@@ -1258,7 +1258,7 @@ static NSArray<NSString *> *WXAvatarPipelineInstall(void) {
         (unsigned long)installed, (unsigned long)results.count];
 }
 
-+ (NSString *)stopContactAvatarCacheTrace048AndReport {
++ (NSString *)stopContactAvatarCacheTrace049AndReport {
     [WXTraceLock lock];
     WXAvatar049Active = NO;
     NSArray<NSString *> *records = [WXAvatar049Records copy];
