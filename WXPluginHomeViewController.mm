@@ -17,6 +17,7 @@
 @property(nonatomic, strong) WXMessageOverrideStore *messageOverrideStore;
 @property(nonatomic, copy) NSArray<NSDictionary<NSString *, NSString *> *> *items;
 @property(nonatomic, copy) NSString *taskStoreHealthStatus;
+@property(nonatomic, assign) BOOL sendDiagRunning;
 @end
 
 @implementation WXPluginHomeViewController
@@ -218,12 +219,38 @@
 }
 
 - (void)copySendMessageRuntimeReadOnlyReport {
-    UIPasteboard.generalPasteboard.string = [self sendMessageRuntimeReadOnlyReport];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读检查完成"
-        message:@"SendMessage 类结构报告已复制。请将剪贴板内容粘贴发回；本次没有调用微信方法或安装 Hook。"
+    if (self.sendDiagRunning) return;
+    self.sendDiagRunning = YES;
+
+    // Runtime class enumeration can be expensive in a large host process.
+    // Never perform it on the UIKit main thread: iOS may terminate the app
+    // for an unresponsive main thread before the report is produced.
+    UIAlertController *progress = [UIAlertController alertControllerWithTitle:@"正在检查"
+        message:@"正在后台读取微信发送链候选类结构，请稍候……\n请不要退出微信。"
         preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self presentViewController:progress animated:YES completion:^{
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            @autoreleasepool {
+                NSString *report = [weakSelf sendMessageRuntimeReadOnlyReport];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) strongSelf = weakSelf;
+                    if (!strongSelf) return;
+                    strongSelf.sendDiagRunning = NO;
+                    UIPasteboard.generalPasteboard.string = report ?: @"检查未能生成报告。";
+                    [progress dismissViewControllerAnimated:YES completion:^{
+                        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"只读检查完成"
+                            message:@"发送链候选结构报告已复制到剪贴板。请粘贴发回；本次没有调用微信方法或安装 Hook。"
+                            preferredStyle:UIAlertControllerStyleAlert];
+                        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+                        if (strongSelf.viewIfLoaded.window && !strongSelf.presentedViewController) {
+                            [strongSelf presentViewController:alert animated:YES completion:nil];
+                        }
+                    }];
+                });
+            }
+        });
+    }];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
