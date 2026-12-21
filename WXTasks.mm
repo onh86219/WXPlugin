@@ -854,6 +854,88 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
     }
 }
 
+- (BOOL)setSendRecordState:(WXTaskSendRecordState)state
+                   forTask:(NSString *)taskIdentifier
+     occurrenceIdentifier:(NSString *)occurrenceIdentifier
+              recordIdentifier:(NSString *)recordIdentifier
+                      atDate:(NSDate *)date
+                 errorMessage:(NSString *)errorMessage
+                       error:(NSError **)error {
+    if (state < WXTaskSendRecordStatePending || state > WXTaskSendRecordStateUncertain ||
+        ![taskIdentifier isKindOfClass:NSString.class] || taskIdentifier.length == 0 ||
+        ![occurrenceIdentifier isKindOfClass:NSString.class] || occurrenceIdentifier.length == 0 ||
+        ![recordIdentifier isKindOfClass:NSString.class] || recordIdentifier.length == 0 ||
+        ![date isKindOfClass:NSDate.class] ||
+        (errorMessage && (![errorMessage isKindOfClass:NSString.class] || errorMessage.length > 2000)))
+        return WXTaskFail(error, 76, @"A valid task, occurrence, send record, state and timestamp are required.");
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSMutableArray<WXTaskPlan *> *tasks = [loaded mutableCopy];
+        WXTaskPlan *target = nil;
+        for (WXTaskPlan *task in tasks) if ([task.identifier isEqualToString:taskIdentifier]) { target = task; break; }
+        if (!target) return WXTaskFail(error, 28, @"Task identifier was not found.");
+        if (target.state != WXTaskStateRunning)
+            return WXTaskFail(error, 77, @"Send records can only change while the task occurrence is running.");
+        if (target.revision >= (NSUInteger)NSIntegerMax)
+            return WXTaskFail(error, 38, @"Task revision limit reached; the send record was not changed.");
+
+        WXTaskOccurrence *active = nil;
+        for (WXTaskOccurrence *occurrence in target.occurrences) {
+            if ([occurrence.identifier isEqualToString:occurrenceIdentifier]) { active = occurrence; break; }
+        }
+        if (!active || active.finishedDate || active.state != WXTaskStateRunning)
+            return WXTaskFail(error, 78, @"The requested occurrence is not open and running.");
+        WXTaskSendRecord *record = nil;
+        for (WXTaskSendRecord *candidate in active.sendRecords) {
+            if ([candidate.identifier isEqualToString:recordIdentifier]) { record = candidate; break; }
+        }
+        if (!record) return WXTaskFail(error, 79, @"The requested send record was not found.");
+
+        BOOL allowed = NO;
+        switch (record.state) {
+            case WXTaskSendRecordStatePending:
+            case WXTaskSendRecordStateFailed:
+                allowed = (state == WXTaskSendRecordStateSending);
+                break;
+            case WXTaskSendRecordStateSending:
+                allowed = (state == WXTaskSendRecordStateSucceeded ||
+                           state == WXTaskSendRecordStateFailed ||
+                           state == WXTaskSendRecordStateUncertain);
+                break;
+            case WXTaskSendRecordStateUncertain:
+                // Only a reconciliation result may resolve an uncertain delivery.
+                allowed = (state == WXTaskSendRecordStateSucceeded ||
+                           state == WXTaskSendRecordStateFailed);
+                break;
+            case WXTaskSendRecordStateSucceeded:
+            default:
+                allowed = NO;
+                break;
+        }
+        if (!allowed)
+            return WXTaskFail(error, 80, @"Illegal send-record transition; successful records are immutable and uncertain sends cannot be retried directly.");
+
+        if (state == WXTaskSendRecordStateSending) {
+            if (record.attemptCount >= 100000)
+                return WXTaskFail(error, 81, @"Send attempt limit reached; record was not changed.");
+            record.attemptCount += 1;
+            record.lastAttemptDate = date;
+            record.lastError = nil;
+        } else if (state == WXTaskSendRecordStateFailed || state == WXTaskSendRecordStateUncertain) {
+            if (errorMessage.length == 0)
+                return WXTaskFail(error, 82, @"A failure or uncertain result requires an explanatory audit message.");
+            record.lastError = errorMessage;
+        } else if (state == WXTaskSendRecordStateSucceeded) {
+            record.lastError = nil;
+        }
+        record.state = state;
+        target.revision += 1;
+        if (!WXTaskIsValid(target, error)) return NO;
+        return [self writeTasks:tasks error:error];
+    }
+}
+
 - (NSArray<WXTaskPlan *> *)markDueTasksForReviewAtDate:(NSDate *)date error:(NSError **)error {
     if (![date isKindOfClass:NSDate.class]) {
         WXTaskFail(error, 34, @"A valid reference date is required to evaluate due tasks.");
