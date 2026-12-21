@@ -88,14 +88,18 @@ check('PATCH055 native avatar loading remains wired while temporary PATCH052-054
           'avatarRuntimeReadOnlyReport', 'validateNativeAvatarFactoryForFirstContact',
           'previewNativeAvatarForFirstContact', 'copyAvatarRuntimeReadOnlyReport')))
 
-check('PATCH057 send-chain candidate inspection is read-only and limited to WeChat main executable classes',
-      'objc_getClassList' in home_source and 'class_getImageName' in home_source and
-      'class_copyMethodList' in home_source and 'method_getTypeEncoding' in home_source and
-      'class_copyPropertyList' in home_source and 'class_copyIvarList' in home_source and
-      'UIPasteboard.generalPasteboard.string' in home_source and
-      '不调用微信方法' in home_source and '不安装 Hook' in home_source and
-      all(term not in home_source for term in ('objc_msgSend', 'NSInvocation', 'method_invoke',
-          'method_setImplementation', 'MSHook', '[invocation invoke]')))
+check('PATCH060 send-chain diagnostic is safe static text with no runtime enumeration',
+      'PATCH060 微信发送链诊断（安全模式）' in home_source and
+      'CMessage' in home_source and 'setM_dicMessageInfo:' in home_source and
+      '不扫描运行时类' in home_source and '不调用微信私有方法' in home_source and
+      '不安装 Hook' in home_source and
+      all(term not in home_source for term in ('objc_getClassList', 'class_getImageName',
+          'class_copyMethodList', 'method_getTypeEncoding', 'class_copyPropertyList',
+          'class_copyIvarList', 'objc_msgSend', 'NSInvocation', 'method_invoke',
+          'method_setImplementation', 'MSHook', '[invocation invoke]')) and
+      'dispatch_get_global_queue(QOS_CLASS_UTILITY' not in home_source and
+      'sendDiagRunning' not in home_source and
+      'UIPasteboard.generalPasteboard.string' in home_source)
 
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
