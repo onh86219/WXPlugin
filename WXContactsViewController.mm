@@ -4,6 +4,77 @@
 #import "WXBatchPlan.h"
 #import "WXTaskComposerViewController.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
+
+
+// PATCH050: use WeChat's own avatar view initializer only after validating its live ABI.
+static char WXContactAvatarViewAssociationKey;
+
+static const char *WXAvatarSkipTypeQualifiers(const char *type) {
+    if (!type) return "";
+    while (*type == 'r' || *type == 'n' || *type == 'N' ||
+           *type == 'o' || *type == 'O' || *type == 'R' || *type == 'V') type++;
+    return type;
+}
+
+static NSString *WXAvatarReadString(id object, NSString *selectorName) {
+    if (!object || !selectorName.length) return nil;
+    SEL selector = NSSelectorFromString(selectorName);
+    if (![object respondsToSelector:selector]) return nil;
+    NSMethodSignature *signature = [object methodSignatureForSelector:selector];
+    if (!signature || signature.numberOfArguments != 2 ||
+        *WXAvatarSkipTypeQualifiers(signature.methodReturnType) != '@') return nil;
+    @try {
+        NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+        invocation.target = object;
+        invocation.selector = selector;
+        [invocation invoke];
+        __unsafe_unretained id value = nil;
+        [invocation getReturnValue:&value];
+        if (![value isKindOfClass:NSString.class]) return nil;
+        NSString *trimmed = [(NSString *)value stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        return trimmed.length ? trimmed : nil;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static UIView *WXCreateNativeContactAvatarView(NSString *userName) {
+    if (![userName isKindOfClass:NSString.class] || userName.length == 0) return nil;
+
+    id contact = [WXContacts contactForUserName:userName];
+    if (!contact) return nil;
+
+    // These CContact URL getters were observed naturally in this WeChat build.
+    // Prefer the HD URL, then fall back to the normal avatar URL.
+    NSString *headURL = WXAvatarReadString(contact, @"m_nsHeadHDImgUrl");
+    if (!headURL.length) headURL = WXAvatarReadString(contact, @"m_nsHeadImgUrl");
+
+    Class avatarClass = NSClassFromString(@"MMHeadImageView");
+    SEL initializer = NSSelectorFromString(@"initWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:");
+    Method method = avatarClass ? class_getInstanceMethod(avatarClass, initializer) : NULL;
+    if (!method) return nil;
+
+    NSMethodSignature *signature = [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(method)];
+    if (!signature || signature.numberOfArguments != 6 ||
+        *WXAvatarSkipTypeQualifiers(signature.methodReturnType) != '@' ||
+        *WXAvatarSkipTypeQualifiers([signature getArgumentTypeAtIndex:2]) != '@' ||
+        *WXAvatarSkipTypeQualifiers([signature getArgumentTypeAtIndex:3]) != '@' ||
+        *WXAvatarSkipTypeQualifiers([signature getArgumentTypeAtIndex:4]) != 'B' ||
+        *WXAvatarSkipTypeQualifiers([signature getArgumentTypeAtIndex:5]) != 'B') {
+        return nil;
+    }
+
+    // The selector explicitly names the first argument UsrName. Invoke the
+    // verified native initializer; WeChat handles its own cache/download path.
+    void *rawView = ((void *(*)(id, SEL, id, id, BOOL, BOOL))objc_msgSend)(
+        [avatarClass alloc], initializer, userName, headURL, YES, YES);
+    UIView *avatar = rawView ? (__bridge_transfer UIView *)rawView : nil;
+    if (![avatar isKindOfClass:UIView.class]) return nil;
+    avatar.userInteractionEnabled = NO;
+    return avatar;
+}
 
 @interface WXContactsViewController () <UISearchResultsUpdating>
 @property(nonatomic, copy) NSArray<NSString *> *allUserNames;
@@ -140,6 +211,11 @@
     static NSString *reuse = @"WXContactRow";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuse];
+    UIView *oldAvatar = objc_getAssociatedObject(cell, &WXContactAvatarViewAssociationKey);
+    [oldAvatar removeFromSuperview];
+    objc_setAssociatedObject(cell, &WXContactAvatarViewAssociationKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    cell.imageView.image = nil;
+    cell.imageView.alpha = 1.0;
     if (!self.visibleUserNames.count && self.loadDiagnostic.length) {
         cell.textLabel.text = @"暂时无法显示联系人";
         cell.detailTextLabel.text = self.loadDiagnostic;
@@ -163,6 +239,28 @@
     cell.textLabel.textColor = UIColor.labelColor;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     cell.accessoryType = [self.selectedUserNames containsObject:userName] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+
+    UIView *avatar = WXCreateNativeContactAvatarView(userName);
+    if (avatar && cell.imageView) {
+        static UIImage *transparentImage;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(40, 40), NO, 0);
+            transparentImage = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+        });
+        // Reserve the standard subtitle-cell image slot so UIKit keeps the
+        // existing text alignment and selection/checkmark layout unchanged.
+        cell.imageView.image = transparentImage;
+        cell.imageView.alpha = 0.0;
+        [cell setNeedsLayout];
+        [cell layoutIfNeeded];
+        avatar.frame = cell.imageView.frame;
+        avatar.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        [cell.contentView addSubview:avatar];
+        [cell.contentView bringSubviewToFront:avatar];
+        objc_setAssociatedObject(cell, &WXContactAvatarViewAssociationKey, avatar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
