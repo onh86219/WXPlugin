@@ -144,6 +144,30 @@ check('PATCH046 inventory does not read runtime values or media contents',
       '不读取头像 URL、参数值、联系人资料、图片内容、文件路径' in runtime_source and
       '不下载图片、不修改微信行为' in runtime_source)
 
+check('PATCH047 declares bounded, separate avatar pipeline observation state',
+      all(x in runtime_source for x in ('WXAvatar047Originals', 'WXAvatar047Counts', 'WXAvatar047MaxRecords = 400',
+                                        'WXAvatar047MaxPerMethod = 60', 'WXAvatar047Active')))
+check('PATCH047 uses class-and-selector original IMP keys and transparent typed forwarding',
+      all(x in runtime_source for x in ('WXAvatar047Key(Class cls, SEL selector)',
+                                        'WXAvatar047OriginalFor(id receiver, SEL selector)',
+                                        'WXAvatar047Void0', 'WXAvatar047Void1', 'WXAvatar047Void2', 'WXAvatar047Void3',
+                                        'method_setImplementation(target, wrapper)', 'class_addMethod(cls, selector, wrapper, encoding)')))
+check('PATCH047 observes selected real avatar view and downloader callbacks with exact ABI checks',
+      all(x in runtime_source for x in ('MMHeadImageView', 'ImageDidLoad:Url:', 'ImageDidFail:',
+                                        'setHeadImageByName:', 'MMHeadImageDownloader', 'HeadImgDownloaderByUrl',
+                                        'MMHDHeadImgDownloader', 'onDownloadComplete:request:path:',
+                                        'method_getNumberOfArguments(target) != argumentTypes.count + 2')))
+check('PATCH047 has start/stop report UI actions',
+      all(x in runtime_source for x in ('startContactAvatarPipelineTrace047', 'stopContactAvatarPipelineTrace047AndReport',
+                                        'WXPlugin PATCH047 头像原生加载链路自然调用观察')) and
+      all(x in runtime_header for x in ('startContactAvatarPipelineTrace047', 'stopContactAvatarPipelineTrace047AndReport')) and
+      all(x in (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8') for x in
+          ('开始头像原生加载链路观察（PATCH047，只读）', '停止并复制头像链路报告（PATCH047）')))
+check('PATCH047 records only metadata and does not inspect argument values or invoke target methods',
+      '参数对象类型=[%@]' in runtime_source and
+      '不读取/记录头像 URL、联系人用户名、昵称、备注、对象参数值' in runtime_source and
+      '不主动调用目标方法，不下载图片，不修改微信行为' in runtime_source)
+
 check('PATCH041 adds required task names with backward-compatible archive fallback',
       'taskName' in tasks_header and 'forKey:@"taskName"' in tasks_source and
       '历史任务（请编辑名称）' in tasks_source and 'Task name is required' in tasks_source and
