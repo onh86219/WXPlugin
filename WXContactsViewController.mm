@@ -4,6 +4,7 @@
 #import "WXBatchPlan.h"
 #import "WXTaskComposerViewController.h"
 #import <objc/runtime.h>
+#import <string.h>
 
 @interface WXContactsViewController () <UISearchResultsUpdating>
 @property(nonatomic, copy) NSArray<NSString *> *allUserNames;
@@ -323,6 +324,11 @@
 
 
 
+- (void)closeAvatarPreview:(id)sender {
+    (void)sender;
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
 /// PATCH054: explicitly requested, single-contact native avatar preview.
 /// The URL remains nil; WeChat's own view factory is asked to auto-update by username.
 /// This never changes the contacts table or installs hooks.
@@ -392,8 +398,8 @@
         preview.title = @"单联系人头像预览";
         preview.view.backgroundColor = UIColor.systemBackgroundColor;
         preview.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
-                                                                                                 target:preview
-                                                                                                 action:@selector(dismissViewControllerAnimated:completion:)];
+                                                                                                 target:self
+                                                                                                 action:@selector(closeAvatarPreview:)];
         UILabel *hint = [UILabel new];
         hint.translatesAutoresizingMaskIntoConstraints = NO;
         hint.numberOfLines = 0;
