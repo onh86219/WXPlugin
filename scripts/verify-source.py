@@ -168,6 +168,25 @@ check('PATCH047 records only metadata and does not inspect argument values or in
       '不读取/记录头像 URL、联系人用户名、昵称、备注、对象参数值' in runtime_source and
       '不主动调用目标方法，不下载图片，不修改微信行为' in runtime_source)
 
+
+check('PATCH048 declares a separate bounded avatar-cache observer',
+      all(x in runtime_source for x in ('WXAvatar048Originals', 'WXAvatar048Counts', 'WXAvatar048MaxRecords = 240',
+                                        'WXAvatar048MaxPerMethod = 80', 'WXAvatar048Active')))
+check('PATCH048 observes only the two ABI-verified MMHeadImageCacher methods',
+      all(x in runtime_source for x in ('MMHeadImageCacher', 'loadImageFromLocal:withCategory:isHD:',
+                                        'saveUsrImgToLocal:withData:forCategory:isHD:forceReload:saveAsTemp:',
+                                        'WXAvatar048LoadImageFromLocal', 'WXAvatar048SaveUsrImgToLocal',
+                                        'method_getNumberOfArguments(target) != expectedArguments.count + 2',
+                                        'WXSkipTypeQualifiers(expectedReturn.UTF8String)')) and
+      all(x in runtime_header for x in ('startContactAvatarCacheTrace048', 'stopContactAvatarCacheTrace048AndReport')))
+check('PATCH048 forwards cache arguments/results unchanged and records no parameter values',
+      all(x in runtime_source for x in ('original)(receiver, selector, imageName, category, isHD)',
+                                        'original)(receiver, selector, userName, imageData, category, isHD, forceReload, saveAsTemp)',
+                                        '不读取/记录用户名、联系人资料、头像 URL、图片数据',
+                                        '不主动调用接口、不下载图片、不修改微信行为')) and
+      all(x in contacts_ui for x in ('开始头像缓存读写观察（PATCH048，只读）',
+                                     '停止并复制缓存观察报告（PATCH048）')))
+
 check('PATCH041 adds required task names with backward-compatible archive fallback',
       'taskName' in tasks_header and 'forKey:@"taskName"' in tasks_source and
       '历史任务（请编辑名称）' in tasks_source and 'Task name is required' in tasks_source and
