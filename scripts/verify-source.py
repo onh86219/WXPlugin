@@ -88,10 +88,12 @@ check('PATCH055 native avatar loading remains wired while temporary PATCH052-054
           'avatarRuntimeReadOnlyReport', 'validateNativeAvatarFactoryForFirstContact',
           'previewNativeAvatarForFirstContact', 'copyAvatarRuntimeReadOnlyReport')))
 
-check('PATCH056 SendMessage inspection is read-only and does not invoke or hook WeChat methods',
-      'SendMessage' in home_source and 'class_copyMethodList' in home_source and
-      'method_getTypeEncoding' in home_source and 'class_copyPropertyList' in home_source and
-      'class_copyIvarList' in home_source and 'UIPasteboard.generalPasteboard.string' in home_source and
+check('PATCH057 send-chain candidate inspection is read-only and limited to WeChat main executable classes',
+      'objc_getClassList' in home_source and 'class_getImageName' in home_source and
+      'class_copyMethodList' in home_source and 'method_getTypeEncoding' in home_source and
+      'class_copyPropertyList' in home_source and 'class_copyIvarList' in home_source and
+      'UIPasteboard.generalPasteboard.string' in home_source and
+      '不调用微信方法' in home_source and '不安装 Hook' in home_source and
       all(term not in home_source for term in ('objc_msgSend', 'NSInvocation', 'method_invoke',
           'method_setImplementation', 'MSHook', '[invocation invoke]')))
 
