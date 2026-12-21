@@ -161,6 +161,19 @@ check('PATCH040 source contains no accidental literal newline escapes in declara
       '\\n/// Ordered text/image/file content' not in tasks_header and
       'nil];\\n        NSArray *decodedMessageItems' not in tasks_source)
 
+check('PATCH063 recovers interrupted Sending records once at process startup without retrying',
+      'recoverInterruptedSendsAtDate:' in tasks_header and
+      'recoverInterruptedSendsAtDate:NSDate.date' in tasks_source and
+      'static BOOL recoveryAttempted = NO;' in tasks_source and
+      'record.state = WXTaskSendRecordStateUncertain;' in tasks_source and
+      '禁止自动重发' in tasks_source and
+      'no messages were resent' in tasks_source)
+check('PATCH063 task list surfaces uncertain/in-flight send records without changing task layout',
+      'uncertainSendCount' in list_source and
+      '发送结果待核实' in list_source and
+      'WXTaskSendRecordStateUncertain' in list_source and
+      'WXTaskSendRecordStateSending' in list_source)
+
 print('WXPlugin static source verification')
 print('-----------------------------------')
 for name, passed, detail in checks:

@@ -108,6 +108,9 @@ typedef NS_ENUM(NSInteger, WXTaskSendRecordState) {
 - (BOOL)saveTask:(WXTaskPlan *)task error:(NSError **)error;
 - (BOOL)deleteTaskWithIdentifier:(NSString *)identifier error:(NSError **)error;
 - (BOOL)setState:(WXTaskState)state forTask:(NSString *)identifier error:(NSError **)error;
+/// On store startup, converts persisted Sending records to Uncertain in one atomic write.
+/// It never retries or claims delivery; callers must reconcile uncertain records manually.
+- (BOOL)recoverInterruptedSendsAtDate:(NSDate *)date error:(NSError **)error;
 /// Atomically records one per-recipient/item send transition. Entering Sending is
 /// persisted before the caller invokes WeChat; interrupted sends must be reconciled.
 - (BOOL)setSendRecordState:(WXTaskSendRecordState)state

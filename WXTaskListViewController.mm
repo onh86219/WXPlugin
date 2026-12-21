@@ -68,10 +68,20 @@
         else if (item.type==WXTaskMessageItemTypeImage) imageCount++;
         else if (item.type==WXTaskMessageItemTypeFile) fileCount++;
     }
+    NSUInteger uncertainSendCount = 0;
+    for (WXTaskOccurrence *occurrence in task.occurrences) {
+        for (WXTaskSendRecord *record in occurrence.sendRecords) {
+            if (record.state == WXTaskSendRecordStateSending ||
+                record.state == WXTaskSendRecordStateUncertain) uncertainSendCount++;
+        }
+    }
+    NSString *statusNote = uncertainSendCount > 0
+        ? [NSString stringWithFormat:@"发送结果待核实 %lu 项；核对微信记录前不要重发", (unsigned long)uncertainSendCount]
+        : (task.lastError ?: @"仅本地排期，不代表消息已发送");
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@\n%lu 位联系人 · 内容 %lu 项（文字%lu/图片%lu/文件%lu） · 本地记录 %lu 次 · %@", [self stateText:task.state], fireDateText,
         (unsigned long)task.userNames.count, (unsigned long)task.messageItems.count,
         (unsigned long)textCount, (unsigned long)imageCount, (unsigned long)fileCount,
-        (unsigned long)task.occurrences.count, task.lastError ?: @"仅本地排期，不代表消息已发送"];
+        (unsigned long)task.occurrences.count, statusNote];
     cell.detailTextLabel.numberOfLines = 2;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;

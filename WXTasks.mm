@@ -463,39 +463,51 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
     // Cache only a successfully constructed instance. A transient filesystem
     // failure must not permanently consume a dispatch_once token.
     static WXTaskStore *store = nil;
+    static BOOL recoveryAttempted = NO;
     @synchronized ([WXTaskStore class]) {
-        if (store) return store;
+        if (!store) {
+            NSFileManager *manager = [NSFileManager defaultManager];
+            NSURL *support = [[manager URLsForDirectory:NSApplicationSupportDirectory
+                                               inDomains:NSUserDomainMask] firstObject];
+            if (!support) {
+                NSLog(@"[WXPlugin] task store unavailable: Application Support URL is nil");
+                return nil;
+            }
 
-        NSFileManager *manager = [NSFileManager defaultManager];
-        NSURL *support = [[manager URLsForDirectory:NSApplicationSupportDirectory
-                                           inDomains:NSUserDomainMask] firstObject];
-        if (!support) {
-            NSLog(@"[WXPlugin] task store unavailable: Application Support URL is nil");
-            return nil;
+            NSURL *folder = [support URLByAppendingPathComponent:@"WXPlugin" isDirectory:YES];
+            NSError *directoryError = nil;
+            if (![manager createDirectoryAtURL:folder
+                   withIntermediateDirectories:YES
+                                    attributes:nil
+                                         error:&directoryError]) {
+                NSLog(@"[WXPlugin] task store directory creation failed: %@", directoryError);
+                return nil;
+            }
+
+            NSString *path = [[folder URLByAppendingPathComponent:@"tasks.archive"] path];
+            if (path.length == 0) {
+                NSLog(@"[WXPlugin] task store unavailable: storage path is empty");
+                return nil;
+            }
+
+            WXTaskStore *candidate = [[self alloc] initWithStoragePath:path];
+            if (!candidate) {
+                NSLog(@"[WXPlugin] task store initialization failed");
+                return nil;
+            }
+            store = candidate;
         }
 
-        NSURL *folder = [support URLByAppendingPathComponent:@"WXPlugin" isDirectory:YES];
-        NSError *directoryError = nil;
-        if (![manager createDirectoryAtURL:folder
-               withIntermediateDirectories:YES
-                                attributes:nil
-                                     error:&directoryError]) {
-            NSLog(@"[WXPlugin] task store directory creation failed: %@", directoryError);
-            return nil;
+        // This is a process-start recovery pass: sharedStore is created before
+        // any task executor can start in this process. Never repeat it while the
+        // process is alive, or a future in-flight send could be misclassified.
+        if (store && !recoveryAttempted) {
+            recoveryAttempted = YES;
+            NSError *recoveryError = nil;
+            if (![store recoverInterruptedSendsAtDate:NSDate.date error:&recoveryError]) {
+                NSLog(@"[WXPlugin] interrupted-send recovery failed safely; archive preserved: %@", recoveryError);
+            }
         }
-
-        NSString *path = [[folder URLByAppendingPathComponent:@"tasks.archive"] path];
-        if (path.length == 0) {
-            NSLog(@"[WXPlugin] task store unavailable: storage path is empty");
-            return nil;
-        }
-
-        WXTaskStore *candidate = [[self alloc] initWithStoragePath:path];
-        if (!candidate) {
-            NSLog(@"[WXPlugin] task store initialization failed");
-            return nil;
-        }
-        store = candidate;
     }
     return store;
 }
@@ -504,6 +516,51 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
     if ((self = [super init])) _storagePath = [storagePath copy];
     return self;
 }
+- (BOOL)recoverInterruptedSendsAtDate:(NSDate *)date error:(NSError **)error {
+    if (![date isKindOfClass:NSDate.class])
+        return WXTaskFail(error, 84, @"A valid recovery timestamp is required.");
+
+    @synchronized ([WXTaskStore class]) {
+        NSArray<WXTaskPlan *> *loaded = [self loadTasks:error];
+        if (!loaded) return NO;
+        NSMutableArray<WXTaskPlan *> *tasks = [loaded mutableCopy];
+        BOOL changed = NO;
+        NSUInteger recoveredCount = 0;
+
+        for (WXTaskPlan *task in tasks) {
+            BOOL taskChanged = NO;
+            for (WXTaskOccurrence *occurrence in task.occurrences) {
+                for (WXTaskSendRecord *record in occurrence.sendRecords) {
+                    if (record.state != WXTaskSendRecordStateSending) continue;
+                    if (!taskChanged && task.revision >= (NSUInteger)NSIntegerMax)
+                        return WXTaskFail(error, 85, @"Task revision limit reached; interrupted send records were not changed.");
+
+                    // A process restart means the previous in-flight result was
+                    // not durably confirmed. Preserve the attempt timestamp/count,
+                    // mark delivery uncertain, and never enqueue an automatic retry.
+                    record.state = WXTaskSendRecordStateUncertain;
+                    record.lastError = [NSString stringWithFormat:
+                        @"微信进程在 %@ 恢复时发现上次发送未确认；请核对微信聊天记录后人工处理，禁止自动重发。",
+                        date];
+                    taskChanged = YES;
+                    recoveredCount += 1;
+                }
+            }
+            if (taskChanged) {
+                task.revision += 1;
+                if (!WXTaskIsValid(task, error)) return NO;
+                changed = YES;
+            }
+        }
+
+        if (!changed) return YES;
+        if (![self writeTasks:tasks error:error]) return NO;
+        NSLog(@"[WXPlugin] recovered %lu interrupted send record(s) as Uncertain; no messages were resent.",
+              (unsigned long)recoveredCount);
+        return YES;
+    }
+}
+
 - (NSString *)attachmentDirectoryPath {
     return [[self.storagePath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"TaskAttachments"];
 }
