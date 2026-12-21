@@ -80,21 +80,21 @@ check('Legacy diagnostic controllers are no longer compiled',
       'WXSendTraceViewController.mm' not in sources and 'WXTagsViewController.mm' not in sources and
       not (ROOT / 'WXSendTraceViewController.mm').exists() and not (ROOT / 'WXSendTraceViewController.h').exists() and
       not (ROOT / 'WXTagsViewController.mm').exists() and not (ROOT / 'WXTagsViewController.h').exists())
-avatar_diag = contacts_ui[contacts_ui.find('- (NSString *)avatarRuntimeReadOnlyReport') : contacts_ui.find('- (void)validateNativeAvatarFactoryForFirstContact')]
-avatar_factory = contacts_ui[contacts_ui.find('- (void)validateNativeAvatarFactoryForFirstContact') : contacts_ui.find('- (void)showBatchActions')]
-check('PATCH052 metadata inspection remains read-only and PATCH053 factory validation is ABI-gated and user-triggered',
-      'avatarRuntimeReadOnlyReport' in contacts_ui and 'copyAvatarRuntimeReadOnlyReport' in contacts_ui and
-      'PATCH052' in contacts_ui and 'PATCH053' in contacts_ui and
-      'getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:' in avatar_factory and
-      'self.visibleUserNames.firstObject' in avatar_factory and 'signature.numberOfArguments != 6' in avatar_factory and
-      'getArgumentTypeAtIndex:2' in avatar_factory and 'getArgumentTypeAtIndex:5' in avatar_factory and
-      'NSInvocation' in avatar_factory and '[invocation invoke]' in avatar_factory and
-      'autoUpdate = NO' in avatar_factory and 'id urlArgument = nil' in avatar_factory and
-      'roundCorner = YES' in avatar_factory and 'addSubview:' not in avatar_factory and
-      not any(term in contacts_ui + home_source for term in ('PATCH045', 'PATCH046', 'PATCH047', 'PATCH049',
-          'startContactAvatar', 'contactRuntimeDiagnostics', 'runContactRuntimeDiagnostics', 'runMessageSendDiagnostics', 'WXSendTraceViewController', 'WXTagsViewController')) and
-      all(term not in avatar_diag for term in ('objc_msgSend', 'NSInvocation', 'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')) and
-      'class_copyMethodList' in avatar_diag and 'method_getTypeEncoding' in avatar_diag)
+check('PATCH055 native avatar loading remains wired while temporary PATCH052-054 diagnostics are removed',
+      'nativeAvatarViewForUserName:' in contacts_ui and
+      'getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:' in contacts_ui and
+      'addSubview:avatarView' in contacts_ui and 'avatarTag' in contacts_ui and
+      not any(term in contacts_ui for term in ('PATCH052', 'PATCH053', 'PATCH054',
+          'avatarRuntimeReadOnlyReport', 'validateNativeAvatarFactoryForFirstContact',
+          'previewNativeAvatarForFirstContact', 'copyAvatarRuntimeReadOnlyReport')))
+
+check('PATCH056 SendMessage inspection is read-only and does not invoke or hook WeChat methods',
+      'SendMessage' in home_source and 'class_copyMethodList' in home_source and
+      'method_getTypeEncoding' in home_source and 'class_copyPropertyList' in home_source and
+      'class_copyIvarList' in home_source and 'UIPasteboard.generalPasteboard.string' in home_source and
+      all(term not in home_source for term in ('objc_msgSend', 'NSInvocation', 'method_invoke',
+          'method_setImplementation', 'MSHook', '[invocation invoke]')))
+
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
       all(term in runtime_source + runtime_header for term in ('serviceNamed:', 'invokeObject:')))
