@@ -1,12 +1,71 @@
 #import "WXTasks.h"
 #include <math.h>
 
+@implementation WXTaskSendRecord
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _identifier = NSUUID.UUID.UUIDString;
+        _messageItemIdentifier = @"";
+        _recipientName = @"";
+        _text = @"";
+        _state = WXTaskSendRecordStatePending;
+    }
+    return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+    WXTaskSendRecord *copy = [[[self class] allocWithZone:zone] init];
+    copy.identifier = [self.identifier copy];
+    copy.messageItemIdentifier = [self.messageItemIdentifier copy];
+    copy.recipientName = [self.recipientName copy];
+    copy.itemType = self.itemType;
+    copy.text = [self.text copy] ?: @"";
+    copy.attachmentName = [self.attachmentName copy];
+    copy.displayName = [self.displayName copy];
+    copy.state = self.state;
+    copy.attemptCount = self.attemptCount;
+    copy.lastAttemptDate = [self.lastAttemptDate copy];
+    copy.lastError = [self.lastError copy];
+    return copy;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeObject:self.messageItemIdentifier forKey:@"messageItemIdentifier"];
+    [coder encodeObject:self.recipientName forKey:@"recipientName"];
+    [coder encodeInteger:self.itemType forKey:@"itemType"];
+    [coder encodeObject:self.text forKey:@"text"];
+    [coder encodeObject:self.attachmentName forKey:@"attachmentName"];
+    [coder encodeObject:self.displayName forKey:@"displayName"];
+    [coder encodeInteger:self.state forKey:@"state"];
+    [coder encodeInteger:(NSInteger)self.attemptCount forKey:@"attemptCount"];
+    [coder encodeObject:self.lastAttemptDate forKey:@"lastAttemptDate"];
+    [coder encodeObject:self.lastError forKey:@"lastError"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        _identifier = [coder decodeObjectOfClass:NSString.class forKey:@"id"];
+        _messageItemIdentifier = [coder decodeObjectOfClass:NSString.class forKey:@"messageItemIdentifier"];
+        _recipientName = [coder decodeObjectOfClass:NSString.class forKey:@"recipientName"];
+        _itemType = (WXTaskMessageItemType)[coder decodeIntegerForKey:@"itemType"];
+        _text = [coder decodeObjectOfClass:NSString.class forKey:@"text"] ?: @"";
+        _attachmentName = [coder decodeObjectOfClass:NSString.class forKey:@"attachmentName"];
+        _displayName = [coder decodeObjectOfClass:NSString.class forKey:@"displayName"];
+        _state = (WXTaskSendRecordState)[coder decodeIntegerForKey:@"state"];
+        _attemptCount = (NSUInteger)[coder decodeIntegerForKey:@"attemptCount"];
+        _lastAttemptDate = [coder decodeObjectOfClass:NSDate.class forKey:@"lastAttemptDate"];
+        _lastError = [coder decodeObjectOfClass:NSString.class forKey:@"lastError"];
+    }
+    return self;
+}
+@end
+
 @implementation WXTaskOccurrence
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init {
     if ((self = [super init])) {
         _identifier = NSUUID.UUID.UUIDString;
         _state = WXTaskStateReadyForReview;
+        _sendRecords = @[];
     }
     return self;
 }
@@ -18,10 +77,14 @@
     copy.startedDate = [self.startedDate copy];
     copy.finishedDate = [self.finishedDate copy];
     copy.state = self.state;
+    NSMutableArray *records = [NSMutableArray arrayWithCapacity:self.sendRecords.count];
+    for (WXTaskSendRecord *record in self.sendRecords) [records addObject:[record copy]];
+    copy.sendRecords = [records copy];
     return copy;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
     [coder encodeObject:self.identifier forKey:@"id"];
+    [coder encodeObject:self.sendRecords ?: @[] forKey:@"sendRecords"];
     [coder encodeObject:self.scheduledDate forKey:@"scheduledDate"];
     [coder encodeObject:self.reviewedDate forKey:@"reviewedDate"];
     [coder encodeObject:self.startedDate forKey:@"startedDate"];
@@ -37,6 +100,9 @@
         _finishedDate = [coder decodeObjectOfClass:NSDate.class forKey:@"finishedDate"];
         NSInteger state = [coder containsValueForKey:@"state"] ? [coder decodeIntegerForKey:@"state"] : NSIntegerMin;
         _state = (WXTaskState)state;
+        NSSet *recordClasses = [NSSet setWithObjects:NSArray.class, WXTaskSendRecord.class, NSString.class, NSDate.class, NSNumber.class, nil];
+        NSArray *records = [coder decodeObjectOfClasses:recordClasses forKey:@"sendRecords"];
+        _sendRecords = [records isKindOfClass:NSArray.class] ? records : @[];
     }
     return self;
 }
@@ -206,7 +272,7 @@
         _state = (WXTaskState)state;
         _lastRunDate = [coder decodeObjectOfClass:NSDate.class forKey:@"lastRunDate"];
         _lastError = [coder decodeObjectOfClass:NSString.class forKey:@"lastError"];
-        NSSet *occurrenceClasses = [NSSet setWithObjects:NSArray.class, WXTaskOccurrence.class, NSString.class, NSDate.class, NSNumber.class, nil];
+        NSSet *occurrenceClasses = [NSSet setWithObjects:NSArray.class, WXTaskOccurrence.class, WXTaskSendRecord.class, NSString.class, NSDate.class, NSNumber.class, nil];
         NSArray *decodedOccurrences = [coder decodeObjectOfClasses:occurrenceClasses forKey:@"occurrences"];
         _occurrences = [decodedOccurrences isKindOfClass:NSArray.class] ? decodedOccurrences : @[];
         _revision = (NSUInteger)([coder containsValueForKey:@"revision"] ? [coder decodeIntegerForKey:@"revision"] : NSIntegerMin);
@@ -463,7 +529,7 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
         if (error) *error = readError ?: [NSError errorWithDomain:@"WXTaskStore" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Task archive could not be read; original data was preserved."}];
         return nil;
     }
-    NSSet *classes = [NSSet setWithObjects:NSArray.class, WXTaskPlan.class, WXTaskOccurrence.class, WXTaskMessageItem.class, NSString.class, NSDate.class, NSNumber.class, nil];
+    NSSet *classes = [NSSet setWithObjects:NSArray.class, WXTaskPlan.class, WXTaskOccurrence.class, WXTaskSendRecord.class, WXTaskMessageItem.class, NSString.class, NSDate.class, NSNumber.class, nil];
     NSError *decodeError = nil;
     id decoded = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&decodeError];
     if (![decoded isKindOfClass:NSArray.class]) {
@@ -784,6 +850,23 @@ static BOOL WXTaskIsValid(WXTaskPlan *task, NSError **error) {
                 occurrence.scheduledDate = task.plannedFireDate;
                 occurrence.reviewedDate = date;
                 occurrence.state = WXTaskStateReadyForReview;
+                NSMutableArray<WXTaskSendRecord *> *sendRecords = [NSMutableArray array];
+                // Persist the exact ordered content and recipient for this occurrence.
+                // Each record is independent so a confirmed success is never resent
+                // merely because a later recipient/item failed.
+                for (NSString *recipient in task.userNames) {
+                    for (WXTaskMessageItem *message in task.messageItems) {
+                        WXTaskSendRecord *record = [WXTaskSendRecord new];
+                        record.messageItemIdentifier = message.identifier;
+                        record.recipientName = recipient;
+                        record.itemType = message.type;
+                        record.text = message.text ?: @"";
+                        record.attachmentName = message.attachmentName;
+                        record.displayName = message.displayName;
+                        [sendRecords addObject:record];
+                    }
+                }
+                occurrence.sendRecords = [sendRecords copy];
                 NSMutableArray *history = [task.occurrences mutableCopy] ?: [NSMutableArray array];
                 while (history.count >= 10000) {
                     NSUInteger removable = [history indexOfObjectPassingTest:^BOOL(WXTaskOccurrence *item, NSUInteger idx, BOOL *stop) {
