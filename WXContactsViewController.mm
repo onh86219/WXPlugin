@@ -224,6 +224,78 @@
     [self showMessage:@"只读检查完成，报告已复制。请把报告粘贴发给我。没有调用任何微信私有方法。" title:@"PATCH052 检查完成"];
 }
 
+/// PATCH053: validate the native avatar factory against the exact runtime ABI.
+/// This is an explicit, user-triggered, one-contact smoke test. It creates but
+/// does not display or attach the returned view, and never installs a hook.
+- (void)validateNativeAvatarFactoryForFirstContact {
+    NSString *userName = self.visibleUserNames.firstObject;
+    if (![userName isKindOfClass:NSString.class] || userName.length == 0) {
+        [self showMessage:@"当前列表没有可用于验证的联系人。请先进入通讯录并确保列表已加载。" title:@"PATCH053 未执行"];
+        return;
+    }
+
+    Class helper = NSClassFromString(@"MMHeadImageHelper");
+    SEL selector = NSSelectorFromString(@"getContactHeadImageViewWithUsrName:headImgUrl:bAutoUpdate:bRoundCorner:");
+    if (!helper || ![helper respondsToSelector:selector]) {
+        [self showMessage:@"运行时未找到微信原生头像工厂方法，未执行调用。" title:@"PATCH053 接口不可用"];
+        return;
+    }
+
+    NSMethodSignature *signature = [helper methodSignatureForSelector:selector];
+    if (!signature || signature.numberOfArguments != 6) {
+        [self showMessage:@"头像工厂方法参数数量与已记录 ABI 不一致，已拒绝调用。" title:@"PATCH053 ABI 校验失败"];
+        return;
+    }
+
+    const char *returnType = signature.methodReturnType;
+    while (returnType && (*returnType == 'r' || *returnType == 'n' || *returnType == 'N' ||
+           *returnType == 'o' || *returnType == 'O' || *returnType == 'R' || *returnType == 'V')) returnType++;
+    const char *arg2 = [signature getArgumentTypeAtIndex:2];
+    const char *arg3 = [signature getArgumentTypeAtIndex:3];
+    const char *arg4 = [signature getArgumentTypeAtIndex:4];
+    const char *arg5 = [signature getArgumentTypeAtIndex:5];
+    while (arg2 && (*arg2 == 'r' || *arg2 == 'n' || *arg2 == 'N' || *arg2 == 'o' || *arg2 == 'O' || *arg2 == 'R' || *arg2 == 'V')) arg2++;
+    while (arg3 && (*arg3 == 'r' || *arg3 == 'n' || *arg3 == 'N' || *arg3 == 'o' || *arg3 == 'O' || *arg3 == 'R' || *arg3 == 'V')) arg3++;
+    while (arg4 && (*arg4 == 'r' || *arg4 == 'n' || *arg4 == 'N' || *arg4 == 'o' || *arg4 == 'O' || *arg4 == 'R' || *arg4 == 'V')) arg4++;
+    while (arg5 && (*arg5 == 'r' || *arg5 == 'n' || *arg5 == 'N' || *arg5 == 'o' || *arg5 == 'O' || *arg5 == 'R' || *arg5 == 'V')) arg5++;
+    if (!returnType || *returnType != '@' || !arg2 || *arg2 != '@' ||
+        !arg3 || *arg3 != '@' || !arg4 || *arg4 != 'B' || !arg5 || *arg5 != 'B') {
+        [self showMessage:@"头像工厂 ABI 不符合已记录的 @、@、BOOL、BOOL 参数结构，已拒绝调用。" title:@"PATCH053 ABI 校验失败"];
+        return;
+    }
+
+    // URL is deliberately nil: do not read or guess an unverified contact URL field.
+    // Disable automatic update for this smoke test; request the native round style.
+    id urlArgument = nil;
+    BOOL autoUpdate = NO;
+    BOOL roundCorner = YES;
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    invocation.target = helper;
+    invocation.selector = selector;
+    [invocation setArgument:&userName atIndex:2];
+    [invocation setArgument:&urlArgument atIndex:3];
+    [invocation setArgument:&autoUpdate atIndex:4];
+    [invocation setArgument:&roundCorner atIndex:5];
+    [invocation retainArguments];
+
+    @try {
+        [invocation invoke];
+        __unsafe_unretained id rawView = nil;
+        [invocation getReturnValue:&rawView];
+        id createdView = rawView;
+        if (!createdView) {
+            [self showMessage:@"微信头像工厂方法已调用，但返回 nil。未修改联系人或界面。" title:@"PATCH053 验证结果"];
+            return;
+        }
+        BOOL isUIKitView = [createdView isKindOfClass:UIView.class];
+        NSString *className = NSStringFromClass([createdView class]);
+        NSString *message = [NSString stringWithFormat:@"单联系人原生头像工厂调用完成。\n联系人：当前列表首位（用户名未复制）\n返回类型：%@\n是否为 UIView：%@\n自动更新参数：NO\n头像 URL 参数：nil\n圆角参数：YES\n\n本次仅创建并检查返回对象，没有显示、挂载或保存头像视图，也没有修改联系人。", className ?: @"(unknown)", isUIKitView ? @"是" : @"否"];
+        [self showMessage:message title:@"PATCH053 验证结果"];
+    } @catch (NSException *exception) {
+        [self showMessage:[NSString stringWithFormat:@"原生头像工厂调用抛出异常：%@。本次没有修改联系人或界面。", exception.name ?: @"未知异常"] title:@"PATCH053 调用异常"];
+    }
+}
+
 - (void)showBatchActions {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"已选择 %lu 人", (unsigned long)self.selectedUserNames.count] message:@"批量操作仅作用于已选择的联系人。备注请求会显示为‘已提交调用’，不代表微信服务器已确认成功。" preferredStyle:UIAlertControllerStyleActionSheet];
     __weak __typeof__(self) weakSelf = self;
@@ -238,6 +310,7 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"检查任务名单（仅预览）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf showBatchPlanPreview]; }]];
     if (self.taskStore) [sheet addAction:[UIAlertAction actionWithTitle:@"用所选联系人创建定时任务" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf createTaskFromSelection]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"头像接口只读检查（不调用）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf copyAvatarRuntimeReadOnlyReport]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"头像工厂单联系人验证（仅创建、不显示）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [weakSelf validateNativeAvatarFactoryForFirstContact]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"查看删除接口状态" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
         NSString *msg = [WXContactOps deleteInterfaceAvailable] ? @"微信运行时存在目标删除方法，但参数枚举尚未验证，因此暂不执行删除。" : @"当前运行时未发现签名匹配的删除方法。";
         [weakSelf showMessage:msg title:@"删除功能保护"];
