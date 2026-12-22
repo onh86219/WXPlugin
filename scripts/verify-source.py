@@ -211,6 +211,20 @@ check('PATCH067 does not enumerate runtime classes or install hooks',
           'class_copyPropertyList', 'MSHook', 'method_setImplementation')))
 
 
+check('PATCH070 sender identity probe inspects only named selectors and never invokes them',
+      '#import <dlfcn.h>' in probe_source and
+      'WXNPDescribeMethod' in probe_source and
+      'CContactMgr", @"getSelfContact", NO' in probe_source and
+      'CContact", @"userName", NO' in probe_source and
+      'PJHelper", @"getLocalUsrName:", YES' in probe_source and
+      'PJHelper", @"getLocalUsrName:", NO' in probe_source and
+      'PJDKHelper", @"getLocalUsrName:", YES' in probe_source and
+      'PJDKHelper", @"getLocalUsrName:", NO' in probe_source and
+      'PATCH070 发送者身份方法定向元数据（只读）' in probe_source and
+      all(term not in probe_source for term in ('objc_getClassList', 'class_copyMethodList',
+          'class_copyPropertyList', 'method_invoke', 'objc_msgSend', 'NSInvocation',
+          'method_setImplementation', 'MSHook')));
+
 check('PATCH068 native text sender is compiled and independent of PJDKHelper/Mikoto',
       'WXNativeTextSendTest.mm' in sources and
       'WXNativeTextSendTest.h' in (ROOT / 'WXNativeTextSendTest.mm').read_text(encoding='utf-8') and
