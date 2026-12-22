@@ -91,7 +91,7 @@ check('PATCH055 native avatar loading remains wired while temporary PATCH052-054
 # PATCH060 deliberately removed runtime enumeration after the device-confirmed crash.
 # Keep this assertion aligned with the safe static replacement, not the retired scan.
 check('PATCH064 send-chain diagnostic inspects only two named class methods without invoking them',
-      'PATCH064 微信文字发送链定向运行时诊断' in home_source and
+      'PATCH065 微信文字发送链镜像定位诊断' in home_source and
       'objc_getClass' in home_source and 'class_getClassMethod' in home_source and
       'method_getImplementation' in home_source and 'method_getTypeEncoding' in home_source and
       'PJHelper' in home_source and 'PJDKHelper' in home_source and
@@ -102,6 +102,17 @@ check('PATCH064 send-chain diagnostic inspects only two named class methods with
           'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')) and
       '不枚举全局类列表' in home_source and '不调用发送方法' in home_source and
       'UIPasteboard.generalPasteboard.string' in home_source)
+
+check('PATCH065 resolves image path, base, and IMP-relative offset for only the two named methods',
+      '#import <dlfcn.h>' in home_source and '#import <stdint.h>' in home_source and
+      'dladdr((const void *)implementation, &imageInfo)' in home_source and
+      'imageInfo.dli_fname' in home_source and 'imageInfo.dli_fbase' in home_source and
+      'impAddress - baseAddress' in home_source and '镜像内偏移' in home_source and
+      '符号名' in home_source and '未解析' in home_source and
+      home_source.count('WXDescribeTargetClassMethod(') == 3 and
+      all(term not in home_source for term in ('objc_getClassList', 'class_copyMethodList',
+          'class_copyPropertyList', 'class_copyIvarList', 'objc_msgSend', 'NSInvocation',
+          'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')))
 
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and

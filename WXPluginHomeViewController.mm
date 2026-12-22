@@ -7,6 +7,8 @@
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
 #import <objc/runtime.h>
+#import <dlfcn.h>
+#import <stdint.h>
 
 @interface WXPluginHomeViewController ()
 @property(nonatomic, strong) WXTaskStore *taskStore;
@@ -88,14 +90,43 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     IMP implementation = method_getImplementation(method);
     const char *typeEncoding = method_getTypeEncoding(method);
     unsigned int argumentCount = method_getNumberOfArguments(method);
+
+    Dl_info imageInfo = {0};
+    int imageResolved = dladdr((const void *)implementation, &imageInfo);
+    NSString *imagePath = imageResolved && imageInfo.dli_fname
+        ? [NSString stringWithUTF8String:imageInfo.dli_fname]
+        : @"未解析";
+    NSString *imageBase = imageResolved && imageInfo.dli_fbase
+        ? [NSString stringWithFormat:@"%p", imageInfo.dli_fbase]
+        : @"未解析";
+    NSString *imageOffset = @"未解析";
+    if (imageResolved && imageInfo.dli_fbase) {
+        uintptr_t baseAddress = (uintptr_t)imageInfo.dli_fbase;
+        uintptr_t impAddress = (uintptr_t)implementation;
+        if (impAddress >= baseAddress) {
+            imageOffset = [NSString stringWithFormat:@"0x%llx",
+                (unsigned long long)(impAddress - baseAddress)];
+        }
+    }
+    NSString *symbolName = imageResolved && imageInfo.dli_sname
+        ? [NSString stringWithUTF8String:imageInfo.dli_sname]
+        : @"无符号名";
+    NSString *symbolAddress = imageResolved && imageInfo.dli_saddr
+        ? [NSString stringWithFormat:@"%p", imageInfo.dli_saddr]
+        : @"未解析";
+
     return [NSString stringWithFormat:
-        @"%@\n  selector：%@\n  IMP：%p\n  Type Encoding：%s\n  参数总数（含 self/_cmd）：%u",
+        @"%@\n  selector：%@\n  IMP：%p\n  Type Encoding：%s\n  参数总数（含 self/_cmd）：%u"
+         "\n  dladdr：%@\n  镜像路径：%@\n  镜像基址：%@\n  镜像内偏移：%@"
+         "\n  符号名：%@\n  符号地址：%@",
         className, selectorName, (void *)implementation,
-        typeEncoding ?: "(null)", argumentCount];
+        typeEncoding ?: "(null)", argumentCount,
+        imageResolved ? @"成功" : @"未解析", imagePath, imageBase,
+        imageOffset, symbolName, symbolAddress];
 }
 
 - (NSString *)sendMessageRuntimeReadOnlyReport {
-    // PATCH064: query only two named classes and two named class selectors.
+    // PATCH065: resolve image metadata for only the two named class methods.
     // No global class/method enumeration, private WeChat method invocation, or Hook.
     NSString *pjHelper = WXDescribeTargetClassMethod(
         @"PJHelper", @"sendMsgWithLocalText:WithToUserName:WithTime:");
@@ -103,14 +134,18 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
         @"PJDKHelper", @"sendMsg:toContactUsrName:uiMsgType:");
 
     return [NSString stringWithFormat:
-        @"WXPlugin PATCH064 微信文字发送链定向运行时诊断\n"
+        @"WXPlugin PATCH065 微信文字发送链镜像定位诊断\n"
          "本报告只查询 PJHelper / PJDKHelper 两个指定类及两个指定类方法。\n"
-         "不枚举全局类列表或其他类的方法，不调用发送方法，不读取聊天内容，不安装 Hook。\n\n"
+         "不枚举全局类列表或其他类的方法；只对上述两个 IMP 调用 dladdr 读取镜像信息；不调用发送方法，不读取聊天内容，不安装 Hook。\n\n"
          "一、PJHelper 定时文字入口\n%@\n\n"
          "二、PJDKHelper 文字发送入口\n%@\n\n"
-         "三、结果解释\n"
+         "三、镜像定位说明\n"
+          "镜像内偏移 = IMP 地址 - 镜像加载基址，可用于定位对应 Mach-O 镜像中的实现位置。\n"
+          "若 dladdr 未解析，路径、基址或偏移会显示未解析，不得将其当作 0。\n"
+          "符号名可能为空；这不影响已解析的镜像路径和偏移。\n\n"
+          "四、结果解释\n"
          "若显示 IMP 和 Type Encoding，说明当前运行时可查到该类方法；"
-         "这仍不代表消息已发送或服务端已确认。\n"
+         "这仍不代表消息已发送或服务端已确认。镜像定位也不等于已完成静态反汇编。\n"
          "若类未加载或方法未查到，可能是插件未加载、类尚未初始化或动态注册尚未发生；"
          "不能据此认定发送实现不存在。\n"
          "本诊断不会触发发送、上传或定时任务。",
@@ -121,7 +156,7 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     UIPasteboard.generalPasteboard.string = report ?: @"诊断说明生成失败。";
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"定向运行时诊断已复制"
-        message:@"只查询 PJHelper / PJDKHelper 两个指定类及两个指定方法，不会调用发送、上传或安装 Hook。"
+        message:@"只查询两个指定类方法并读取其 IMP 的镜像信息；不会调用发送、上传或安装 Hook。"
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
