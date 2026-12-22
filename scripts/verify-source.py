@@ -90,17 +90,17 @@ check('PATCH055 native avatar loading remains wired while temporary PATCH052-054
 
 # PATCH060 deliberately removed runtime enumeration after the device-confirmed crash.
 # Keep this assertion aligned with the safe static replacement, not the retired scan.
-check('PATCH060 send-chain diagnostic is safe static text with no runtime enumeration',
-      'PATCH060 微信发送链诊断（安全模式）' in home_source and
-      'CMessage' in home_source and 'setM_dicMessageInfo:' in home_source and
-      '不扫描运行时类' in home_source and '不调用微信私有方法' in home_source and
-      '不安装 Hook' in home_source and
-      all(term not in home_source for term in ('objc_getClassList', 'class_getImageName',
-          'class_copyMethodList', 'method_getTypeEncoding', 'class_copyPropertyList',
-          'class_copyIvarList', 'objc_msgSend', 'NSInvocation', 'method_invoke',
-          'method_setImplementation', 'MSHook', '[invocation invoke]')) and
-      'dispatch_get_global_queue(QOS_CLASS_UTILITY' not in home_source and
-      'sendDiagRunning' not in home_source and
+check('PATCH064 send-chain diagnostic inspects only two named class methods without invoking them',
+      'PATCH064 微信文字发送链定向运行时诊断' in home_source and
+      'objc_getClass' in home_source and 'class_getClassMethod' in home_source and
+      'method_getImplementation' in home_source and 'method_getTypeEncoding' in home_source and
+      'PJHelper' in home_source and 'PJDKHelper' in home_source and
+      'sendMsgWithLocalText:WithToUserName:WithTime:' in home_source and
+      'sendMsg:toContactUsrName:uiMsgType:' in home_source and
+      all(term not in home_source for term in ('objc_getClassList', 'class_copyMethodList',
+          'class_copyPropertyList', 'class_copyIvarList', 'objc_msgSend', 'NSInvocation',
+          'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')) and
+      '不枚举全局类列表' in home_source and '不调用发送方法' in home_source and
       'UIPasteboard.generalPasteboard.string' in home_source)
 
 check('Runtime bridge contains only verified production service access methods',

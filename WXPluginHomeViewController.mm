@@ -6,6 +6,7 @@
 #import "WXLocalPreview.h"
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
+#import <objc/runtime.h>
 
 @interface WXPluginHomeViewController ()
 @property(nonatomic, strong) WXTaskStore *taskStore;
@@ -28,7 +29,7 @@
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
-            @{ @"title": @"微信发送链诊断（安全模式）", @"detail": @"查看已确认的发送链线索；不扫描运行时类、不调用微信私有方法、不安装 Hook", @"kind": @"senddiag" }
+            @{ @"title": @"微信发送链诊断（定向检查）", @"detail": @"仅检查两个指定发送类和文字方法；不全量扫描、不调用发送方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
         _taskStoreHealthStatus = @"状态：尚未检查任务归档";
@@ -70,35 +71,57 @@
     [self.tableView reloadData];
 }
 
-- (NSString *)sendMessageRuntimeReadOnlyReport {
-    // PATCH060: no Objective-C runtime enumeration in the WeChat host process.
-    // The previous broad scan was followed by a device-confirmed crash.
-    return
-        @"WXPlugin PATCH060 微信发送链诊断（安全模式）\n"
-         "本报告不读取或扫描微信运行时类列表、方法、属性或成员变量；"
-         "不调用微信私有方法、不读取聊天/联系人/媒体内容、不安装 Hook。\n\n"
-         "一、已有诊断线索\n"
-         "此前的动态发送链诊断记录曾观察到 CMessage 的 setM_dicMessageInfo:，"
-         "其参数为 NSDictionary。该记录只能说明消息数据结构被写入，"
-         "不能证明它就是实际发送入口。\n\n"
-         "二、目前尚未确认的环节\n"
-         "1. 文字消息真正进入发送队列的入口；\n"
-         "2. 图片/文件选择后的资源准备与上传流程；\n"
-         "3. 发送请求的成功、失败及进度回调；\n"
-         "4. 混合任务（文字+图片+文件）的可靠调用顺序。\n\n"
-         "三、下一步定位原则\n"
-         "只依据已有调用记录和源码中可验证的固定调用点逐步收窄；"
-         "不恢复大范围 Hook，不做全量运行时枚举，"
-         "不猜测或直接调用未经验证的私有 API。\n\n"
-         "安全状态：本按钮仅生成上述静态诊断说明，不执行微信运行时检查。\n";
+static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *selectorName) {
+    Class targetClass = objc_getClass(className.UTF8String);
+    if (!targetClass) {
+        return [NSString stringWithFormat:@"%@：类尚未加载（%@）", className, selectorName];
+    }
+
+    SEL selector = NSSelectorFromString(selectorName);
+    Method method = class_getClassMethod(targetClass, selector);
+    if (!method) {
+        return [NSString stringWithFormat:@"%@：类已加载，但当前未查到类方法 %@。"
+                "可能尚未完成动态注册，不能据此判断二进制中不存在该方法。",
+                className, selectorName];
+    }
+
+    IMP implementation = method_getImplementation(method);
+    const char *typeEncoding = method_getTypeEncoding(method);
+    unsigned int argumentCount = method_getNumberOfArguments(method);
+    return [NSString stringWithFormat:
+        @"%@\n  selector：%@\n  IMP：%p\n  Type Encoding：%s\n  参数总数（含 self/_cmd）：%u",
+        className, selectorName, (void *)implementation,
+        typeEncoding ?: "(null)", argumentCount];
 }
 
+- (NSString *)sendMessageRuntimeReadOnlyReport {
+    // PATCH064: query only two named classes and two named class selectors.
+    // No global class/method enumeration, private WeChat method invocation, or Hook.
+    NSString *pjHelper = WXDescribeTargetClassMethod(
+        @"PJHelper", @"sendMsgWithLocalText:WithToUserName:WithTime:");
+    NSString *pjdkHelper = WXDescribeTargetClassMethod(
+        @"PJDKHelper", @"sendMsg:toContactUsrName:uiMsgType:");
+
+    return [NSString stringWithFormat:
+        @"WXPlugin PATCH064 微信文字发送链定向运行时诊断\n"
+         "本报告只查询 PJHelper / PJDKHelper 两个指定类及两个指定类方法。\n"
+         "不枚举全局类列表或其他类的方法，不调用发送方法，不读取聊天内容，不安装 Hook。\n\n"
+         "一、PJHelper 定时文字入口\n%@\n\n"
+         "二、PJDKHelper 文字发送入口\n%@\n\n"
+         "三、结果解释\n"
+         "若显示 IMP 和 Type Encoding，说明当前运行时可查到该类方法；"
+         "这仍不代表消息已发送或服务端已确认。\n"
+         "若类未加载或方法未查到，可能是插件未加载、类尚未初始化或动态注册尚未发生；"
+         "不能据此认定发送实现不存在。\n"
+         "本诊断不会触发发送、上传或定时任务。",
+        pjHelper, pjdkHelper];
+}
 - (void)copySendMessageRuntimeReadOnlyReport {
     NSString *report = [self sendMessageRuntimeReadOnlyReport];
     UIPasteboard.generalPasteboard.string = report ?: @"诊断说明生成失败。";
 
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"安全诊断说明已复制"
-        message:@"已复制当前确认的发送链线索和未解决环节。本次不会扫描微信运行时，也不会触发发送或上传。"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"定向运行时诊断已复制"
+        message:@"只查询 PJHelper / PJDKHelper 两个指定类及两个指定方法，不会调用发送、上传或安装 Hook。"
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -111,7 +134,7 @@
 
 - (NSString *)runtimeStatusForKind:(NSString *)kind {
     if ([kind isEqualToString:@"senddiag"]) {
-        return @"状态：安全模式；不扫描微信运行时，不调用私有方法或安装 Hook";
+        return @"状态：定向只读检查；仅查询两个指定类和文字方法";
     }
     if ([kind isEqualToString:@"contacts"]) {
         return @"状态：微信联系人接口待 8.0.81 真机验证；不会执行未经验证的删除操作";
