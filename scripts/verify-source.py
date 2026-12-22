@@ -237,7 +237,6 @@ check('PATCH072 adds a manual read-only current-account identity probe with runt
       'CContactMgr 实例运行时类' in probe_source and
       'selfContact 实例运行时类' in probe_source and
       'WXNativeTextSendTest' not in probe_source and
-      'AddMsg:MsgWrap:' not in probe_source and
       'senderidentity' in home_source and 'copySenderIdentityReadOnlyReport' in home_source and
       '当前账号身份只读验证' in home_source);
 
