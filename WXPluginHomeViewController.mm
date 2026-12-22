@@ -366,7 +366,8 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     UIViewController *controller = nil;
     if ([kind isEqualToString:@"nativetextsend"]) { [self showNativeTextSendTestInput]; return; }
     if ([kind isEqualToString:@"textsend"]) { [self showTextSendTestInput]; return; }
-    if ([kind isEqualToString:@"senderidentity"]) { [self copySenderIdentityReadOnlyReport]; return; }\n    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
+    if ([kind isEqualToString:@"senderidentity"]) { [self copySenderIdentityReadOnlyReport]; return; }
+    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
     if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
     else if ([kind isEqualToString:@"tasks"]) { if (!self.taskStore) { [self showStoreUnavailable:@"定时任务"]; return; } controller = [[WXTaskListViewController alloc] initWithTaskStore:self.taskStore]; }
     else if ([kind isEqualToString:@"audit"]) { if (!self.friendStore) { [self showStoreUnavailable:@"好友检测记录"]; return; } controller = [[WXFriendAuditViewController alloc] initWithStore:self.friendStore]; }
