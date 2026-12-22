@@ -197,6 +197,18 @@ check('PATCH063 task list surfaces uncertain/in-flight send records without chan
       'WXTaskSendRecordStateUncertain' in list_source and
       'WXTaskSendRecordStateSending' in list_source)
 
+probe_source = (ROOT / "WXNativeSendProbe.mm").read_text(encoding="utf-8")
+check('PATCH067 native probe is compiled and targets only named classes/selectors',
+      "WXNativeSendProbe.mm" in sources and
+      all(x in probe_source for x in ('objc_getClass("MMServiceCenter")', 'objc_getClass("CMessageMgr")',
+          'objc_getClass("CMessageWrap")', 'defaultCenter', 'getService:', 'AddMsg:MsgWrap:',
+          'initWithMsgType:', 'setM_nsFromUsr:', 'setM_nsContent:', 'setM_nsToUsr:',
+          'setM_uiMesLocalID:', 'setM_uiCreateTime:', 'setM_uiStatus:')) and
+      "WXNativeSendProbe readOnlyReport" in home_source)
+check('PATCH067 does not enumerate runtime classes or install hooks',
+      all(x not in probe_source for x in ('objc_getClassList', 'class_copyMethodList',
+          'class_copyPropertyList', 'MSHook', 'method_setImplementation')))
+
 print('WXPlugin static source verification')
 print('-----------------------------------')
 for name, passed, detail in checks:
@@ -204,3 +216,4 @@ for name, passed, detail in checks:
 print(f'\nResult: {len(checks) - len(errors)}/{len(checks)} checks passed')
 print('Note: no Objective-C/Logos compilation, linking, signing, injection, or runtime test is performed.')
 sys.exit(1 if errors else 0)
+

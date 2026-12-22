@@ -7,6 +7,7 @@
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
 #import "WXTextSendTest.h"
+#import "WXNativeSendProbe.h"
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <stdint.h>
@@ -150,8 +151,9 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
          "这仍不代表消息已发送或服务端已确认。镜像定位也不等于已完成静态反汇编。\n"
          "若类未加载或方法未查到，可能是插件未加载、类尚未初始化或动态注册尚未发生；"
          "不能据此认定发送实现不存在。\n"
-         "本诊断不会触发发送、上传或定时任务。",
-        pjHelper, pjdkHelper];
+         "本诊断不会触发发送、上传或定时任务。\\n\\n"
+         "五、PATCH067 原生服务只读探测\\n%@",
+        pjHelper, pjdkHelper, [WXNativeSendProbe readOnlyReport]];
 }
 - (void)copySendMessageRuntimeReadOnlyReport {
     NSString *report = [self sendMessageRuntimeReadOnlyReport];
