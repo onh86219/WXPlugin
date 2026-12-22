@@ -6,6 +6,7 @@
 #import "WXLocalPreview.h"
 #import "WXLocalChat.h"
 #import "WXMessageOverride.h"
+#import "WXTextSendTest.h"
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <stdint.h>
@@ -31,6 +32,7 @@
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
+            @{ @"title": @"单条文字发送测试", @"detail": @"手动填写接收者和文字；二次确认后调用现有文字发送入口", @"kind": @"textsend" },
             @{ @"title": @"微信发送链诊断（定向检查）", @"detail": @"仅检查两个指定发送类和文字方法；不全量扫描、不调用发送方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
@@ -162,12 +164,67 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)showTextSendTestInput {
+    UIAlertController *input = [UIAlertController alertControllerWithTitle:@"单条文字发送测试"
+        message:@"请输入接收者的微信用户名（例如 wxid...），以及一条测试文字。不会批量发送或自动重试。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [input addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"接收者微信用户名";
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [input addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"测试文字内容";
+        field.autocorrectionType = UITextAutocorrectionTypeDefault;
+    }];
+    [input addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [input addAction:[UIAlertAction actionWithTitle:@"下一步确认" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSString *rawUserName = input.textFields.firstObject.text ?: @"";
+        NSString *userName = [rawUserName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *messageText = input.textFields.count > 1 ? (input.textFields[1].text ?: @"") : @"";
+        if (userName.length == 0 || messageText.length == 0) {
+            UIAlertController *invalid = [UIAlertController alertControllerWithTitle:@"信息不完整"
+                message:@"接收者微信用户名和测试文字都不能为空。" preferredStyle:UIAlertControllerStyleAlert];
+            [invalid addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:invalid animated:YES completion:nil];
+            return;
+        }
+        [self confirmTextSendToUserName:userName text:messageText];
+    }]];
+    [self presentViewController:input animated:YES completion:nil];
+}
+
+- (void)confirmTextSendToUserName:(NSString *)userName text:(NSString *)messageText {
+    NSString *summary = [NSString stringWithFormat:
+        @"接收者用户名：%@\n\n发送内容：%@\n\n将调用 PJDKHelper 的现有文字发送入口（消息类型 1）。只有点击下方“发送一次”才会调用。该方法返回 void，调用本身不代表服务器已确认送达。",
+        userName, messageText];
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"请最后确认接收者和内容"
+        message:summary preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"发送一次" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        NSError *sendError = nil;
+        BOOL invoked = [WXTextSendTest sendText:messageText toUserName:userName error:&sendError];
+        NSString *title = invoked ? @"已调用本地发送入口" : @"发送入口调用失败";
+        NSString *detail = invoked
+            ? @"PJDKHelper 文字发送方法已被调用。该方法没有可用于确认服务端结果的返回值，请到目标微信会话核对是否实际收到；不要仅凭此提示判断发送成功。"
+            : (sendError.localizedDescription ?: @"发送入口不可用，未执行调用。");
+        UIAlertController *result = [UIAlertController alertControllerWithTitle:title
+            message:detail preferredStyle:UIAlertControllerStyleAlert];
+        [result addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:result animated:YES completion:nil];
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     (void)tableView; (void)section;
     return self.items.count;
 }
 
 - (NSString *)runtimeStatusForKind:(NSString *)kind {
+    if ([kind isEqualToString:@"textsend"]) {
+        return @"状态：单条手动测试；发送前需要二次确认，不自动重试";
+    }
     if ([kind isEqualToString:@"senddiag"]) {
         return @"状态：定向只读检查；仅查询两个指定类和文字方法";
     }
@@ -237,6 +294,7 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *kind = self.items[indexPath.row][@"kind"];
     UIViewController *controller = nil;
+    if ([kind isEqualToString:@"textsend"]) { [self showTextSendTestInput]; return; }
     if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
     if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
     else if ([kind isEqualToString:@"tasks"]) { if (!self.taskStore) { [self showStoreUnavailable:@"定时任务"]; return; } controller = [[WXTaskListViewController alloc] initWithTaskStore:self.taskStore]; }

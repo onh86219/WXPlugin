@@ -74,6 +74,7 @@ contacts_source = (ROOT / 'WXContacts.mm').read_text(encoding='utf-8')
 contacts_header = (ROOT / 'WXContacts.h').read_text(encoding='utf-8')
 contacts_ui = (ROOT / 'WXContactsViewController.mm').read_text(encoding='utf-8')
 home_source = (ROOT / 'WXPluginHomeViewController.mm').read_text(encoding='utf-8')
+text_send_source = (ROOT / 'WXTextSendTest.mm').read_text(encoding='utf-8')
 runtime_header = (ROOT / 'WXRuntime.h').read_text(encoding='utf-8')
 
 check('Legacy diagnostic controllers are no longer compiled',
@@ -113,6 +114,17 @@ check('PATCH065 resolves image path, base, and IMP-relative offset for only the 
       all(term not in home_source for term in ('objc_getClassList', 'class_copyMethodList',
           'class_copyPropertyList', 'class_copyIvarList', 'objc_msgSend', 'NSInvocation',
           'method_invoke', 'method_setImplementation', 'MSHook', '[invocation invoke]')))
+
+check('PATCH066 adds a one-shot PJDKHelper text-send test with exact runtime ABI validation',
+      'WXTextSendTest.mm' in sources and
+      'objc_getClass("PJDKHelper")' in text_send_source and
+      'sendMsg:toContactUsrName:uiMsgType:' in text_send_source and
+      'class_getClassMethod' in text_send_source and
+      'numberOfArguments != 5' in text_send_source and
+      'objc_msgSend' in text_send_source and
+      '((void (*)(id, SEL, id, id, int))objc_msgSend)' in text_send_source and
+      '下一步确认' in home_source and '发送一次' in home_source and
+      '不代表服务器已确认送达' in home_source)
 
 check('Runtime bridge contains only verified production service access methods',
       all(term not in runtime_source + runtime_header for term in ('WXTrace', 'WXAvatar', 'Diagnostics', 'Trace049', '只读枚举')) and
