@@ -233,7 +233,11 @@ check('PATCH068 native text sender is compiled and independent of PJDKHelper/Mik
       '#import "MikotoHelper' not in native_send_source)
 check('PATCH068 validates native runtime ABIs before message submission',
       'WXNativeTextMethodMatches' in native_send_source and
-      'numberOfArguments != argumentCodes.count + 2' in native_send_source and
+      'class_getInstanceMethod(runtimeClass, selector)' in native_send_source and
+      'method_getNumberOfArguments(method)' in native_send_source and
+      'method_copyArgumentType(method, index)' in native_send_source and
+      'method_copyReturnType(method)' in native_send_source and
+      '运行时方法元数据：' in native_send_source and
       'AddMsg:MsgWrap: ABI 不匹配；未执行发送' in native_send_source and
       'CMessageWrap initWithMsgType: ABI 不匹配；未执行发送' in native_send_source and
       'WXNativeTextMethodMatches(allocatedWrap, initSelector' in native_send_source and

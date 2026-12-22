@@ -3,6 +3,7 @@
 #import <objc/message.h>
 #include <stdint.h>
 #include <time.h>
+#include <stdlib.h>
 
 static NSString * const WXNativeTextSendErrorDomain = @"com.wxplugin.native-text-send-test";
 
@@ -18,19 +19,55 @@ static const char *WXNativeTextSkipQualifiers(const char *type) {
     return type;
 }
 
-/// Validate a live method's exact return and explicit argument ABI before dispatch.
+/// Read ABI from the Objective-C runtime Method metadata itself.
+/// NSMethodSignature can be synthesized/overridden by a proxy; the Method encoding
+/// is the authoritative declaration used here for the target class/instance.
 static BOOL WXNativeTextMethodMatches(id target, SEL selector,
-                                      char returnCode, NSArray<NSString *> *argumentCodes) {
-    if (!target || !selector || ![target respondsToSelector:selector]) return NO;
-    NSMethodSignature *signature = [target methodSignatureForSelector:selector];
-    if (!signature || signature.numberOfArguments != argumentCodes.count + 2) return NO;
-    if (*WXNativeTextSkipQualifiers(signature.methodReturnType) != returnCode) return NO;
-    for (NSUInteger i = 0; i < argumentCodes.count; i++) {
-        const char *actual = WXNativeTextSkipQualifiers([signature getArgumentTypeAtIndex:i + 2]);
-        const char *expected = WXNativeTextSkipQualifiers(argumentCodes[i].UTF8String);
-        if (!actual || !expected || *actual != *expected) return NO;
+                                      char returnCode, NSArray<NSString *> *argumentCodes,
+                                      NSString **diagnostic) {
+    if (diagnostic) *diagnostic = nil;
+    if (!target || !selector) {
+        if (diagnostic) *diagnostic = @"target 或 selector 为空";
+        return NO;
     }
-    return YES;
+    Class runtimeClass = object_getClass(target);
+    Method method = runtimeClass ? class_getInstanceMethod(runtimeClass, selector) : NULL;
+    if (!method) {
+        if (diagnostic) *diagnostic = [NSString stringWithFormat:@"%@ 未找到方法 %@",
+            runtimeClass ? NSStringFromClass(runtimeClass) : @"未知运行时类",
+            NSStringFromSelector(selector)];
+        return NO;
+    }
+    unsigned int argumentCount = method_getNumberOfArguments(method);
+    const char *encoding = method_getTypeEncoding(method);
+    char *returnType = method_copyReturnType(method);
+    BOOL matches = (argumentCount == argumentCodes.count + 2 &&
+                    returnType &&
+                    *WXNativeTextSkipQualifiers(returnType) == returnCode);
+    NSMutableArray<NSString *> *actualArguments = [NSMutableArray array];
+    for (unsigned int index = 2; index < argumentCount; index++) {
+        char *actualType = method_copyArgumentType(method, index);
+        [actualArguments addObject:actualType ? [NSString stringWithUTF8String:actualType] : @"(null)"];
+        NSUInteger expectedIndex = index - 2;
+        if (expectedIndex >= argumentCodes.count ||
+            !actualType ||
+            *WXNativeTextSkipQualifiers(actualType) !=
+                *WXNativeTextSkipQualifiers(argumentCodes[expectedIndex].UTF8String)) {
+            matches = NO;
+        }
+        if (actualType) free(actualType);
+    }
+    if (argumentCount != argumentCodes.count + 2) matches = NO;
+    if (diagnostic) {
+        *diagnostic = [NSString stringWithFormat:
+            @"类=%@；selector=%@；encoding=%s；参数总数=%u；返回类型=%s；显式参数=%@；期望返回=%c、显式参数=%@",
+            NSStringFromClass(runtimeClass), NSStringFromSelector(selector),
+            encoding ?: "(null)", argumentCount, returnType ?: "(null)",
+            [actualArguments componentsJoinedByString:@", "],
+            returnCode, argumentCodes];
+    }
+    if (returnType) free(returnType);
+    return matches;
 }
 
 @implementation WXNativeTextSendTest
@@ -59,7 +96,7 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
         Class serviceCenterClass = objc_getClass("MMServiceCenter");
         SEL defaultCenterSelector = sel_registerName("defaultCenter");
         if (!serviceCenterClass ||
-            !WXNativeTextMethodMatches((id)serviceCenterClass, defaultCenterSelector, '@', @[])) {
+            !WXNativeTextMethodMatches((id)serviceCenterClass, defaultCenterSelector, '@', @[], nil)) {
             if (error) *error = WXNativeTextSendError(3, @"MMServiceCenter/defaultCenter ABI 不可用；未执行发送。");
             return NO;
         }
@@ -70,7 +107,7 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
         }
 
         SEL getServiceSelector = sel_registerName("getService:");
-        if (!WXNativeTextMethodMatches(center, getServiceSelector, '@', @[@"#"])) {
+        if (!WXNativeTextMethodMatches(center, getServiceSelector, '@', @[@"#"], nil)) {
             if (error) *error = WXNativeTextSendError(5, @"微信 getService: ABI 不匹配；未执行发送。");
             return NO;
         }
@@ -93,14 +130,14 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
 
         // Use WeChat's own self-contact record for m_nsFromUsr; do not depend on Mikoto's getLocalUsrName: helper.
         SEL selfContactSelector = sel_registerName("getSelfContact");
-        if (!WXNativeTextMethodMatches(contactManager, selfContactSelector, '@', @[])) {
+        if (!WXNativeTextMethodMatches(contactManager, selfContactSelector, '@', @[], nil)) {
             if (error) *error = WXNativeTextSendError(8, @"CContactMgr getSelfContact 方法或 ABI 不可用；未执行发送。");
             return NO;
         }
         id selfContact = ((id (*)(id, SEL))objc_msgSend)(contactManager, selfContactSelector);
         SEL userNameSelector = sel_registerName("userName");
         if (!selfContact ||
-            !WXNativeTextMethodMatches(selfContact, userNameSelector, '@', @[])) {
+            !WXNativeTextMethodMatches(selfContact, userNameSelector, '@', @[], nil)) {
             if (error) *error = WXNativeTextSendError(9, @"微信当前账号联系人对象或 userName getter 不可用；未执行发送。");
             return NO;
         }
@@ -114,7 +151,7 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
 
         // alloc is a class method; initWithMsgType: and the setters are instance methods.
         SEL allocSelector = sel_registerName("alloc");
-        if (!WXNativeTextMethodMatches((id)messageWrapClass, allocSelector, '@', @[])) {
+        if (!WXNativeTextMethodMatches((id)messageWrapClass, allocSelector, '@', @[], nil)) {
             if (error) *error = WXNativeTextSendError(11, @"CMessageWrap alloc ABI 不匹配；未执行发送。");
             return NO;
         }
@@ -126,8 +163,10 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
 
         // Confirmed target ABI: CMessageWrap -initWithMsgType: => @24@0:8q16.
         SEL initSelector = sel_registerName("initWithMsgType:");
-        if (!WXNativeTextMethodMatches(allocatedWrap, initSelector, '@', @[@"q"])) {
-            if (error) *error = WXNativeTextSendError(13, @"CMessageWrap initWithMsgType: ABI 不匹配；未执行发送。");
+        NSString *initABIDiagnostic = nil;
+        if (!WXNativeTextMethodMatches(allocatedWrap, initSelector, '@', @[@"q"], &initABIDiagnostic)) {
+            if (error) *error = WXNativeTextSendError(13,
+                [NSString stringWithFormat:@"CMessageWrap initWithMsgType: ABI 不匹配；未执行发送。\n运行时方法元数据：%@", initABIDiagnostic ?: @"无法读取"]);
             return NO;
         }
 
@@ -135,20 +174,20 @@ static BOOL WXNativeTextMethodMatches(id target, SEL selector,
         // numeric setters are v20@0:8I16; AddMsg is v32@0:8@16@24.
         NSArray<NSString *> *objectSetters = @[@"setM_nsFromUsr:", @"setM_nsContent:", @"setM_nsToUsr:"];
         for (NSString *name in objectSetters) {
-            if (!WXNativeTextMethodMatches(allocatedWrap, NSSelectorFromString(name), 'v', @[@"@"])) {
+            if (!WXNativeTextMethodMatches(allocatedWrap, NSSelectorFromString(name), 'v', @[@"@"], nil)) {
                 if (error) *error = WXNativeTextSendError(14, [NSString stringWithFormat:@"%@ ABI 不匹配；未执行发送。", name]);
                 return NO;
             }
         }
         NSArray<NSString *> *uintSetters = @[@"setM_uiMesLocalID:", @"setM_uiCreateTime:", @"setM_uiStatus:"];
         for (NSString *name in uintSetters) {
-            if (!WXNativeTextMethodMatches(allocatedWrap, NSSelectorFromString(name), 'v', @[@"I"])) {
+            if (!WXNativeTextMethodMatches(allocatedWrap, NSSelectorFromString(name), 'v', @[@"I"], nil)) {
                 if (error) *error = WXNativeTextSendError(15, [NSString stringWithFormat:@"%@ ABI 不匹配；未执行发送。", name]);
                 return NO;
             }
         }
         SEL addMsgSelector = sel_registerName("AddMsg:MsgWrap:");
-        if (!WXNativeTextMethodMatches(messageManager, addMsgSelector, 'v', @[@"@", @"@"])) {
+        if (!WXNativeTextMethodMatches(messageManager, addMsgSelector, 'v', @[@"@", @"@"], nil)) {
             if (error) *error = WXNativeTextSendError(16, @"CMessageMgr AddMsg:MsgWrap: ABI 不匹配；未执行发送。");
             return NO;
         }
