@@ -211,6 +211,10 @@ check('PATCH067 does not enumerate runtime classes or install hooks',
           'class_copyPropertyList', 'MSHook', 'method_setImplementation')))
 
 
+# Scope the "no invocation" rule to the PATCH070 metadata-only inspector.
+# The surrounding PATCH067 report intentionally retains two previously verified
+# service lookups (defaultCenter/getService:) via objc_msgSend.
+patch070_inspector = probe_source.split('static NSString *WXNPDescribeMethod', 1)[-1].split('static NSString *WXNPMethod', 1)[0]
 check('PATCH070 sender identity probe inspects only named selectors and never invokes them',
       '#import <dlfcn.h>' in probe_source and
       'WXNPDescribeMethod' in probe_source and
@@ -221,9 +225,11 @@ check('PATCH070 sender identity probe inspects only named selectors and never in
       'PJDKHelper", @"getLocalUsrName:", YES' in probe_source and
       'PJDKHelper", @"getLocalUsrName:", NO' in probe_source and
       'PATCH070 发送者身份方法定向元数据（只读）' in probe_source and
-      all(term not in probe_source for term in ('objc_getClassList', 'class_copyMethodList',
-          'class_copyPropertyList', 'method_invoke', 'objc_msgSend', 'NSInvocation',
-          'method_setImplementation', 'MSHook')));
+      all(term not in patch070_inspector for term in
+          ('objc_msgSend', 'method_invoke', 'NSInvocation', 'method_setImplementation', 'MSHook')) and
+      all(term not in probe_source for term in
+          ('objc_getClassList', 'class_copyMethodList', 'class_copyPropertyList',
+           'method_invoke', 'NSInvocation', 'method_setImplementation', 'MSHook')));
 
 check('PATCH068 native text sender is compiled and independent of PJDKHelper/Mikoto',
       'WXNativeTextSendTest.mm' in sources and
