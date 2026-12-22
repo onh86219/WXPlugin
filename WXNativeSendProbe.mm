@@ -65,6 +65,91 @@ static NSString *WXNPMethod(Class c, BOOL isClass, NSString *name) {
         name, method_getTypeEncoding(method) ?: "(null)", method_getNumberOfArguments(method)];
 }
 
+
++ (NSString *)senderIdentityReadOnlyReport {
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    @try {
+        Class centerClass = objc_getClass("MMServiceCenter");
+        SEL defaultSelector = sel_registerName("defaultCenter");
+        Method defaultMethod = centerClass ? class_getClassMethod(centerClass, defaultSelector) : NULL;
+        if (!defaultMethod || method_getNumberOfArguments(defaultMethod) != 2 ||
+            *WXNPType(method_copyReturnType(defaultMethod)) != '@') {
+            [out addObject:@"MMServiceCenter +defaultCenter：方法或 ABI 不符合；未调用。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        id center = ((id (*)(id, SEL))objc_msgSend)((id)centerClass, defaultSelector);
+        if (!center) {
+            [out addObject:@"defaultCenter 返回 nil；未继续。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        SEL serviceSelector = sel_registerName("getService:");
+        Class centerRuntimeClass = object_getClass(center);
+        Method serviceMethod = class_getInstanceMethod(centerRuntimeClass, serviceSelector);
+        char *serviceReturn = serviceMethod ? method_copyReturnType(serviceMethod) : NULL;
+        char *serviceArg = serviceMethod ? method_copyArgumentType(serviceMethod, 2) : NULL;
+        BOOL serviceABI = serviceMethod && method_getNumberOfArguments(serviceMethod) == 3 &&
+            serviceReturn && *WXNPType(serviceReturn) == '@' &&
+            serviceArg && *WXNPType(serviceArg) == '#';
+        if (serviceReturn) free(serviceReturn);
+        if (serviceArg) free(serviceArg);
+        if (!serviceABI) {
+            [out addObject:@"MMContext -getService:：运行时 ABI 不符合；未调用。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        Class contactManagerClass = objc_getClass("CContactMgr");
+        if (!contactManagerClass) {
+            [out addObject:@"CContactMgr 类未加载；未继续。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        id contactManager = ((id (*)(id, SEL, Class))objc_msgSend)(center, serviceSelector, contactManagerClass);
+        if (!contactManager || ![contactManager isKindOfClass:contactManagerClass]) {
+            [out addObject:@"getService:CContactMgr 未返回有效服务实例；未继续。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        SEL selfSelector = sel_registerName("getSelfContact");
+        Class managerRuntimeClass = object_getClass(contactManager);
+        Method selfMethod = class_getInstanceMethod(managerRuntimeClass, selfSelector);
+        char *selfReturn = selfMethod ? method_copyReturnType(selfMethod) : NULL;
+        BOOL selfABI = selfMethod && method_getNumberOfArguments(selfMethod) == 2 &&
+            selfReturn && *WXNPType(selfReturn) == '@';
+        NSString *managerName = NSStringFromClass(managerRuntimeClass);
+        NSString *selfEncoding = selfMethod && method_getTypeEncoding(selfMethod)
+            ? [NSString stringWithUTF8String:method_getTypeEncoding(selfMethod)] : @"未找到";
+        if (selfReturn) free(selfReturn);
+        [out addObject:[NSString stringWithFormat:@"CContactMgr 实例运行时类：%@", managerName]];
+        [out addObject:[NSString stringWithFormat:@"-getSelfContact：%@；encoding=%@", selfABI ? @"ABI 符合，准备只读调用" : @"方法/ABI 不符合，未调用", selfEncoding]];
+        if (!selfABI) return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        id selfContact = ((id (*)(id, SEL))objc_msgSend)(contactManager, selfSelector);
+        if (!selfContact) {
+            [out addObject:@"getSelfContact 返回 nil；未继续。"];
+            return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        }
+        Class contactRuntimeClass = object_getClass(selfContact);
+        SEL userNameSelector = sel_registerName("userName");
+        Method userNameMethod = class_getInstanceMethod(contactRuntimeClass, userNameSelector);
+        char *userNameReturn = userNameMethod ? method_copyReturnType(userNameMethod) : NULL;
+        BOOL userNameABI = userNameMethod && method_getNumberOfArguments(userNameMethod) == 2 &&
+            userNameReturn && *WXNPType(userNameReturn) == '@';
+        NSString *userNameEncoding = userNameMethod && method_getTypeEncoding(userNameMethod)
+            ? [NSString stringWithUTF8String:method_getTypeEncoding(userNameMethod)] : @"未找到";
+        if (userNameReturn) free(userNameReturn);
+        [out addObject:[NSString stringWithFormat:@"selfContact 实例运行时类：%@", NSStringFromClass(contactRuntimeClass)]];
+        [out addObject:[NSString stringWithFormat:@"-userName：%@；encoding=%@", userNameABI ? @"ABI 符合，准备只读调用" : @"方法/ABI 不符合，未调用", userNameEncoding]];
+        if (!userNameABI) return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n%@", [out componentsJoinedByString:@"\\n"]];
+        id value = ((id (*)(id, SEL))objc_msgSend)(selfContact, userNameSelector);
+        if (![value isKindOfClass:NSString.class] ||
+            [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0) {
+            [out addObject:@"userName 返回值不是有效非空 NSString；身份未确认。"];
+        } else {
+            [out addObject:[NSString stringWithFormat:@"当前账号内部 userName：%@", value]];
+            [out addObject:@"结论：已从微信 CContactMgr 当前账号联系人对象读取到非空 userName；本测试未创建消息对象、未调用 setter/AddMsg、未发送消息。"];
+        }
+    } @catch (NSException *exception) {
+        [out addObject:[NSString stringWithFormat:@"只读身份验证异常：%@；未执行发送。", exception.reason ?: @"未知异常"]];
+    }
+    return [NSString stringWithFormat:@"WXPlugin PATCH072 当前账号身份只读验证\\n仅调用已通过运行时 ABI 检查的 defaultCenter、getService:、getSelfContact、userName；不创建消息、不调用 AddMsg、不读取聊天内容、不安装 Hook。\\n\\n%@", [out componentsJoinedByString:@"\\n"]];
+}
+
 @implementation WXNativeSendProbe
 + (NSString *)readOnlyReport {
     NSMutableArray *out = [NSMutableArray array];

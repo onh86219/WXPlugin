@@ -231,6 +231,16 @@ check('PATCH070 sender identity probe inspects only named selectors and never in
           ('objc_getClassList', 'class_copyMethodList', 'class_copyPropertyList',
            'method_invoke', 'NSInvocation', 'method_setImplementation', 'MSHook')));
 
+check('PATCH072 adds a manual read-only current-account identity probe with runtime ABI gates',
+      '+ (NSString *)senderIdentityReadOnlyReport' in probe_source and
+      'getSelfContact' in probe_source and 'userName' in probe_source and
+      'CContactMgr 实例运行时类' in probe_source and
+      'selfContact 实例运行时类' in probe_source and
+      'WXNativeTextSendTest' not in probe_source and
+      'AddMsg:MsgWrap:' not in probe_source and
+      'senderidentity' in home_source and 'copySenderIdentityReadOnlyReport' in home_source and
+      '当前账号身份只读验证' in home_source);
+
 check('PATCH068 native text sender is compiled and independent of PJDKHelper/Mikoto',
       'WXNativeTextSendTest.mm' in sources and
       'WXNativeTextSendTest.h' in (ROOT / 'WXNativeTextSendTest.mm').read_text(encoding='utf-8') and

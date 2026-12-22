@@ -36,6 +36,7 @@
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
             @{ @"title": @"原生单条文字发送测试", @"detail": @"直接调用 CMessageMgr；不依赖 PJDKHelper；手动确认后发送一次", @"kind": @"nativetextsend" },
             @{ @"title": @"单条文字发送测试（PATCH066 对照）", @"detail": @"手动填写接收者和文字；调用已验证的 PJDKHelper 入口", @"kind": @"textsend" },
+            @{ @"title": @"当前账号身份只读验证", @"detail": @"验证 CContactMgr 当前账号 userName；不创建消息、不发送", @"kind": @"senderidentity" },
             @{ @"title": @"微信发送链诊断（定向检查）", @"detail": @"仅检查两个指定发送类和文字方法；不全量扫描、不调用发送方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
@@ -157,6 +158,16 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
          "五、PATCH067 原生服务只读探测\\n%@",
         pjHelper, pjdkHelper, [WXNativeSendProbe readOnlyReport]];
 }
+- (void)copySenderIdentityReadOnlyReport {
+    NSString *report = [WXNativeSendProbe senderIdentityReadOnlyReport];
+    UIPasteboard.generalPasteboard.string = report ?: @"当前账号身份诊断生成失败。";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"当前账号身份只读报告已复制"
+        message:@"报告仅包含当前账号内部 userName 和方法 ABI 结果；不会创建消息或触发发送。请粘贴报告供下一步分析。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)copySendMessageRuntimeReadOnlyReport {
     NSString *report = [self sendMessageRuntimeReadOnlyReport];
     UIPasteboard.generalPasteboard.string = report ?: @"诊断说明生成失败。";
@@ -355,7 +366,7 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     UIViewController *controller = nil;
     if ([kind isEqualToString:@"nativetextsend"]) { [self showNativeTextSendTestInput]; return; }
     if ([kind isEqualToString:@"textsend"]) { [self showTextSendTestInput]; return; }
-    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
+    if ([kind isEqualToString:@"senderidentity"]) { [self copySenderIdentityReadOnlyReport]; return; }\n    if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
     if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];
     else if ([kind isEqualToString:@"tasks"]) { if (!self.taskStore) { [self showStoreUnavailable:@"定时任务"]; return; } controller = [[WXTaskListViewController alloc] initWithTaskStore:self.taskStore]; }
     else if ([kind isEqualToString:@"audit"]) { if (!self.friendStore) { [self showStoreUnavailable:@"好友检测记录"]; return; } controller = [[WXFriendAuditViewController alloc] initWithStore:self.friendStore]; }
