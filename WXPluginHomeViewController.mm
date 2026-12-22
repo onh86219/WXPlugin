@@ -8,6 +8,7 @@
 #import "WXMessageOverride.h"
 #import "WXTextSendTest.h"
 #import "WXNativeSendProbe.h"
+#import "WXNativeTextSendTest.h"
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <stdint.h>
@@ -33,7 +34,8 @@
             @{ @"title": @"本地模拟消息", @"detail": @"仅本地测试记录，不写入微信聊天库", @"kind": @"preview" },
             @{ @"title": @"本地聊天", @"detail": @"独立会话、双向本地消息与编辑历史", @"kind": @"localchat" },
             @{ @"title": @"消息显示修改", @"detail": @"原文快照、覆盖记录与还原（尚未接入微信气泡）", @"kind": @"messageoverride" },
-            @{ @"title": @"单条文字发送测试", @"detail": @"手动填写接收者和文字；二次确认后调用现有文字发送入口", @"kind": @"textsend" },
+            @{ @"title": @"原生单条文字发送测试", @"detail": @"直接调用 CMessageMgr；不依赖 PJDKHelper；手动确认后发送一次", @"kind": @"nativetextsend" },
+            @{ @"title": @"单条文字发送测试（PATCH066 对照）", @"detail": @"手动填写接收者和文字；调用已验证的 PJDKHelper 入口", @"kind": @"textsend" },
             @{ @"title": @"微信发送链诊断（定向检查）", @"detail": @"仅检查两个指定发送类和文字方法；不全量扫描、不调用发送方法、不安装 Hook", @"kind": @"senddiag" }
         ];
         _taskStore = [WXTaskStore sharedStore];
@@ -166,6 +168,58 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)showNativeTextSendTestInput {
+    UIAlertController *input = [UIAlertController alertControllerWithTitle:@"原生单条文字发送测试"
+        message:@"此测试不调用 PJDKHelper/Mikoto。它会通过 MMServiceCenter 取得 CMessageMgr，构造一条 CMessageWrap 并调用 AddMsg:MsgWrap:。仅测试一位接收者、一条文字，不自动重试。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [input addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"接收者微信用户名";
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [input addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"测试文字内容";
+        field.autocorrectionType = UITextAutocorrectionTypeDefault;
+    }];
+    [input addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [input addAction:[UIAlertAction actionWithTitle:@"下一步确认" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSString *rawUserName = input.textFields.firstObject.text ?: @"";
+        NSString *userName = [rawUserName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *messageText = input.textFields.count > 1 ? (input.textFields[1].text ?: @"") : @"";
+        if (userName.length == 0 || messageText.length == 0) {
+            UIAlertController *invalid = [UIAlertController alertControllerWithTitle:@"信息不完整"
+                message:@"接收者微信用户名和测试文字都不能为空。" preferredStyle:UIAlertControllerStyleAlert];
+            [invalid addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:invalid animated:YES completion:nil];
+            return;
+        }
+        [self confirmNativeTextSendToUserName:userName text:messageText];
+    }]];
+    [self presentViewController:input animated:YES completion:nil];
+}
+
+- (void)confirmNativeTextSendToUserName:(NSString *)userName text:(NSString *)messageText {
+    NSString *summary = [NSString stringWithFormat:
+        @"发送路径：MMServiceCenter → CMessageMgr → AddMsg:MsgWrap:\n接收者用户名：%@\n\n发送内容：%@\n\n消息类型为文字（1）。将直接构造 CMessageWrap，不调用 PJDKHelper。只有点击“原生发送一次”才会调用。AddMsg 返回 void，本地调用结束不代表服务器已确认送达。",
+        userName, messageText];
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"最后确认：原生发送一次"
+        message:summary preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"原生发送一次" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        NSError *sendError = nil;
+        BOOL invoked = [WXNativeTextSendTest sendText:messageText toUserName:userName error:&sendError];
+        NSString *title = invoked ? @"已调用微信原生 AddMsg 接口" : @"原生发送未完成";
+        NSString *detail = invoked
+            ? @"CMessageMgr 的 AddMsg:MsgWrap: 已本地返回。它没有可用于确认服务端送达的返回值，请到目标微信账号核对是否实际收到；不要仅凭此提示判断发送成功。"
+            : (sendError.localizedDescription ?: @"原生接口不可用，未能完成调用。若提示结果未知，请先核对接收端，不要立即重试。");
+        UIAlertController *result = [UIAlertController alertControllerWithTitle:title
+            message:detail preferredStyle:UIAlertControllerStyleAlert];
+        [result addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:result animated:YES completion:nil];
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+
 - (void)showTextSendTestInput {
     UIAlertController *input = [UIAlertController alertControllerWithTitle:@"单条文字发送测试"
         message:@"请输入接收者的微信用户名（例如 wxid...），以及一条测试文字。不会批量发送或自动重试。"
@@ -224,8 +278,11 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
 }
 
 - (NSString *)runtimeStatusForKind:(NSString *)kind {
+    if ([kind isEqualToString:@"nativetextsend"]) {
+        return @"状态：原生 CMessageMgr 单条手动实验；发送前二次确认";
+    }
     if ([kind isEqualToString:@"textsend"]) {
-        return @"状态：单条手动测试；发送前需要二次确认，不自动重试";
+        return @"状态：PATCH066 对照入口；发送前需要二次确认，不自动重试";
     }
     if ([kind isEqualToString:@"senddiag"]) {
         return @"状态：定向只读检查；仅查询两个指定类和文字方法";
@@ -296,6 +353,7 @@ static NSString *WXDescribeTargetClassMethod(NSString *className, NSString *sele
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *kind = self.items[indexPath.row][@"kind"];
     UIViewController *controller = nil;
+    if ([kind isEqualToString:@"nativetextsend"]) { [self showNativeTextSendTestInput]; return; }
     if ([kind isEqualToString:@"textsend"]) { [self showTextSendTestInput]; return; }
     if ([kind isEqualToString:@"senddiag"]) { [self copySendMessageRuntimeReadOnlyReport]; return; }
     if ([kind isEqualToString:@"contacts"]) controller = [[WXContactsViewController alloc] initWithTaskStore:self.taskStore];

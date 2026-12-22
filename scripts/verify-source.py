@@ -198,6 +198,7 @@ check('PATCH063 task list surfaces uncertain/in-flight send records without chan
       'WXTaskSendRecordStateSending' in list_source)
 
 probe_source = (ROOT / "WXNativeSendProbe.mm").read_text(encoding="utf-8")
+native_send_source = (ROOT / "WXNativeTextSendTest.mm").read_text(encoding="utf-8")
 check('PATCH067 native probe is compiled and targets only named classes/selectors',
       "WXNativeSendProbe.mm" in sources and
       all(x in probe_source for x in ('objc_getClass("MMServiceCenter")', 'objc_getClass("CMessageMgr")',
@@ -208,6 +209,49 @@ check('PATCH067 native probe is compiled and targets only named classes/selector
 check('PATCH067 does not enumerate runtime classes or install hooks',
       all(x not in probe_source for x in ('objc_getClassList', 'class_copyMethodList',
           'class_copyPropertyList', 'MSHook', 'method_setImplementation')))
+
+
+check('PATCH068 native text sender is compiled and independent of PJDKHelper/Mikoto',
+      'WXNativeTextSendTest.mm' in sources and
+      'WXNativeTextSendTest.h' in (ROOT / 'WXNativeTextSendTest.mm').read_text(encoding='utf-8') and
+      'objc_getClass("MMServiceCenter")' in native_send_source and
+      'objc_getClass("CMessageMgr")' in native_send_source and
+      'objc_getClass("CContactMgr")' in native_send_source and
+      'getSelfContact' in native_send_source and
+      'userName' in native_send_source and
+      'objc_getClass("CMessageWrap")' in native_send_source and
+      'initWithMsgType:' in native_send_source and
+      'AddMsg:MsgWrap:' in native_send_source and
+      'setM_nsFromUsr:' in native_send_source and
+      'setM_nsContent:' in native_send_source and
+      'setM_nsToUsr:' in native_send_source and
+      'setM_uiMesLocalID:' in native_send_source and
+      'setM_uiCreateTime:' in native_send_source and
+      'setM_uiStatus:' in native_send_source and
+      'PJDKHelper' not in native_send_source and
+      'objc_getClass("PJDKHelper")' not in native_send_source and
+      '#import "MikotoHelper' not in native_send_source)
+check('PATCH068 validates native runtime ABIs before message submission',
+      'WXNativeTextMethodMatches' in native_send_source and
+      'numberOfArguments != argumentCodes.count + 2' in native_send_source and
+      'AddMsg:MsgWrap: ABI 不匹配；未执行发送' in native_send_source and
+      'CMessageWrap initWithMsgType: ABI 不匹配；未执行发送' in native_send_source and
+      'WXNativeTextMethodMatches(allocatedWrap, initSelector' in native_send_source and
+      'WXNativeTextMethodMatches(allocatedWrap, NSSelectorFromString(name)' in native_send_source)
+check('PATCH068 native AddMsg path preserves the reverse-engineered recipient/wrap argument order',
+      'messageManager, addMsgSelector, recipient, wrap' in native_send_source and
+      'x2=recipient username, x3=message wrap' in native_send_source)
+check('PATCH068 native text test is one-shot and distinguishes local return from delivery confirmation',
+      'addMsgCallEntered = YES' in native_send_source and
+      'return YES; // AddMsg is void; this is not server-delivery confirmation.' in native_send_source and
+      '消息是否已提交未知' in native_send_source and
+      '原生单条文字发送测试' in home_source and
+      '原生发送一次' in home_source and
+      '不代表服务器已确认送达' in home_source)
+check('PATCH068 keeps the previously verified PATCH066 sender as a separate comparison path',
+      'WXTextSendTest.mm' in sources and
+      '单条文字发送测试（PATCH066 对照）' in home_source and
+      'PJDKHelper' in (ROOT / 'WXTextSendTest.mm').read_text(encoding='utf-8'))
 
 print('WXPlugin static source verification')
 print('-----------------------------------')
